@@ -62,9 +62,10 @@ type GetAppIMConfigResponse struct {
 	AllowGuest bool                   `protobuf:"varint,1,opt,name=allow_guest,json=allowGuest,proto3" json:"allow_guest,omitempty"`
 	// conn_policy 取值 replace / reject / limit，与服务端 domain.IMConnPolicy*
 	// 及 fp-im 的 model.Policy 逐字相同。
-	ConnPolicy  string `protobuf:"bytes,2,opt,name=conn_policy,json=connPolicy,proto3" json:"conn_policy,omitempty"`
-	ConnLimit   int32  `protobuf:"varint,3,opt,name=conn_limit,json=connLimit,proto3" json:"conn_limit,omitempty"`
-	GuestIpRate int32  `protobuf:"varint,4,opt,name=guest_ip_rate,json=guestIpRate,proto3" json:"guest_ip_rate,omitempty"`
+	ConnPolicy string `protobuf:"bytes,2,opt,name=conn_policy,json=connPolicy,proto3" json:"conn_policy,omitempty"`
+	ConnLimit  int32  `protobuf:"varint,3,opt,name=conn_limit,json=connLimit,proto3" json:"conn_limit,omitempty"`
+	// guest_ip_rate 已停用，服务端恒回 20：老 fp-im 要求允许访客时它 >= 1，回 0 会让它拒绝整份配置。
+	GuestIpRate int32 `protobuf:"varint,4,opt,name=guest_ip_rate,json=guestIpRate,proto3" json:"guest_ip_rate,omitempty"`
 	// biz_auth 不设表示这个应用不支持业务方令牌。
 	// 用 message 而不是铺平三个字段：这是"整组有或整组没有"的东西，铺平之后
 	// 就得靠"verify_url 是不是空串"这种间接判断。
@@ -72,9 +73,11 @@ type GetAppIMConfigResponse struct {
 	// app_id 是该应用规范的 app_id。metadata 里的 fp-app-id 也可以传应用 code，
 	// fp-im 的连接表、路由、撤销都按 app 字符串做键，必须先归一成这一个值——
 	// 否则用 code 连上来的 client 与用 app_id 连上来的业务 server 互相找不到。
-	AppId         string `protobuf:"bytes,6,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	AppId string `protobuf:"bytes,6,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	// connect_ip_limits 是该应用的 IM 连接（按 IP）限频档位，空表示用网关的默认值。
+	ConnectIpLimits []*IMRateTier `protobuf:"bytes,7,rep,name=connect_ip_limits,json=connectIpLimits,proto3" json:"connect_ip_limits,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *GetAppIMConfigResponse) Reset() {
@@ -149,6 +152,66 @@ func (x *GetAppIMConfigResponse) GetAppId() string {
 	return ""
 }
 
+func (x *GetAppIMConfigResponse) GetConnectIpLimits() []*IMRateTier {
+	if x != nil {
+		return x.ConnectIpLimits
+	}
+	return nil
+}
+
+// IMRateTier 是一档限频：window（正整数 + s/m/h/d）内最多 limit 次。
+type IMRateTier struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Window        string                 `protobuf:"bytes,1,opt,name=window,proto3" json:"window,omitempty"`
+	Limit         int64                  `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *IMRateTier) Reset() {
+	*x = IMRateTier{}
+	mi := &file_fp_v1_im_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *IMRateTier) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*IMRateTier) ProtoMessage() {}
+
+func (x *IMRateTier) ProtoReflect() protoreflect.Message {
+	mi := &file_fp_v1_im_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use IMRateTier.ProtoReflect.Descriptor instead.
+func (*IMRateTier) Descriptor() ([]byte, []int) {
+	return file_fp_v1_im_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *IMRateTier) GetWindow() string {
+	if x != nil {
+		return x.Window
+	}
+	return ""
+}
+
+func (x *IMRateTier) GetLimit() int64 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
 type IMBizAuth struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// verify_url 是业务方核实令牌的回调地址。
@@ -163,7 +226,7 @@ type IMBizAuth struct {
 
 func (x *IMBizAuth) Reset() {
 	*x = IMBizAuth{}
-	mi := &file_fp_v1_im_proto_msgTypes[2]
+	mi := &file_fp_v1_im_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -175,7 +238,7 @@ func (x *IMBizAuth) String() string {
 func (*IMBizAuth) ProtoMessage() {}
 
 func (x *IMBizAuth) ProtoReflect() protoreflect.Message {
-	mi := &file_fp_v1_im_proto_msgTypes[2]
+	mi := &file_fp_v1_im_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -188,7 +251,7 @@ func (x *IMBizAuth) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IMBizAuth.ProtoReflect.Descriptor instead.
 func (*IMBizAuth) Descriptor() ([]byte, []int) {
-	return file_fp_v1_im_proto_rawDescGZIP(), []int{2}
+	return file_fp_v1_im_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *IMBizAuth) GetVerifyUrl() string {
@@ -221,7 +284,7 @@ type VerifyAppCredentialRequest struct {
 
 func (x *VerifyAppCredentialRequest) Reset() {
 	*x = VerifyAppCredentialRequest{}
-	mi := &file_fp_v1_im_proto_msgTypes[3]
+	mi := &file_fp_v1_im_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -233,7 +296,7 @@ func (x *VerifyAppCredentialRequest) String() string {
 func (*VerifyAppCredentialRequest) ProtoMessage() {}
 
 func (x *VerifyAppCredentialRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fp_v1_im_proto_msgTypes[3]
+	mi := &file_fp_v1_im_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -246,7 +309,7 @@ func (x *VerifyAppCredentialRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VerifyAppCredentialRequest.ProtoReflect.Descriptor instead.
 func (*VerifyAppCredentialRequest) Descriptor() ([]byte, []int) {
-	return file_fp_v1_im_proto_rawDescGZIP(), []int{3}
+	return file_fp_v1_im_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *VerifyAppCredentialRequest) GetSecret() string {
@@ -266,7 +329,7 @@ type VerifyAppCredentialResponse struct {
 
 func (x *VerifyAppCredentialResponse) Reset() {
 	*x = VerifyAppCredentialResponse{}
-	mi := &file_fp_v1_im_proto_msgTypes[4]
+	mi := &file_fp_v1_im_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -278,7 +341,7 @@ func (x *VerifyAppCredentialResponse) String() string {
 func (*VerifyAppCredentialResponse) ProtoMessage() {}
 
 func (x *VerifyAppCredentialResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fp_v1_im_proto_msgTypes[4]
+	mi := &file_fp_v1_im_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -291,7 +354,7 @@ func (x *VerifyAppCredentialResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VerifyAppCredentialResponse.ProtoReflect.Descriptor instead.
 func (*VerifyAppCredentialResponse) Descriptor() ([]byte, []int) {
-	return file_fp_v1_im_proto_rawDescGZIP(), []int{4}
+	return file_fp_v1_im_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *VerifyAppCredentialResponse) GetAppId() string {
@@ -306,7 +369,7 @@ var File_fp_v1_im_proto protoreflect.FileDescriptor
 const file_fp_v1_im_proto_rawDesc = "" +
 	"\n" +
 	"\x0efp/v1/im.proto\x12\x05fp.v1\"\x17\n" +
-	"\x15GetAppIMConfigRequest\"\xe1\x01\n" +
+	"\x15GetAppIMConfigRequest\"\xa0\x02\n" +
 	"\x16GetAppIMConfigResponse\x12\x1f\n" +
 	"\vallow_guest\x18\x01 \x01(\bR\n" +
 	"allowGuest\x12\x1f\n" +
@@ -316,7 +379,12 @@ const file_fp_v1_im_proto_rawDesc = "" +
 	"conn_limit\x18\x03 \x01(\x05R\tconnLimit\x12\"\n" +
 	"\rguest_ip_rate\x18\x04 \x01(\x05R\vguestIpRate\x12+\n" +
 	"\bbiz_auth\x18\x05 \x01(\v2\x10.fp.v1.IMBizAuthR\abizAuth\x12\x15\n" +
-	"\x06app_id\x18\x06 \x01(\tR\x05appId\"h\n" +
+	"\x06app_id\x18\x06 \x01(\tR\x05appId\x12=\n" +
+	"\x11connect_ip_limits\x18\a \x03(\v2\x11.fp.v1.IMRateTierR\x0fconnectIpLimits\":\n" +
+	"\n" +
+	"IMRateTier\x12\x16\n" +
+	"\x06window\x18\x01 \x01(\tR\x06window\x12\x14\n" +
+	"\x05limit\x18\x02 \x01(\x03R\x05limit\"h\n" +
 	"\tIMBizAuth\x12\x1d\n" +
 	"\n" +
 	"verify_url\x18\x01 \x01(\tR\tverifyUrl\x12\x1d\n" +
@@ -344,25 +412,27 @@ func file_fp_v1_im_proto_rawDescGZIP() []byte {
 	return file_fp_v1_im_proto_rawDescData
 }
 
-var file_fp_v1_im_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_fp_v1_im_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
 var file_fp_v1_im_proto_goTypes = []any{
 	(*GetAppIMConfigRequest)(nil),       // 0: fp.v1.GetAppIMConfigRequest
 	(*GetAppIMConfigResponse)(nil),      // 1: fp.v1.GetAppIMConfigResponse
-	(*IMBizAuth)(nil),                   // 2: fp.v1.IMBizAuth
-	(*VerifyAppCredentialRequest)(nil),  // 3: fp.v1.VerifyAppCredentialRequest
-	(*VerifyAppCredentialResponse)(nil), // 4: fp.v1.VerifyAppCredentialResponse
+	(*IMRateTier)(nil),                  // 2: fp.v1.IMRateTier
+	(*IMBizAuth)(nil),                   // 3: fp.v1.IMBizAuth
+	(*VerifyAppCredentialRequest)(nil),  // 4: fp.v1.VerifyAppCredentialRequest
+	(*VerifyAppCredentialResponse)(nil), // 5: fp.v1.VerifyAppCredentialResponse
 }
 var file_fp_v1_im_proto_depIdxs = []int32{
-	2, // 0: fp.v1.GetAppIMConfigResponse.biz_auth:type_name -> fp.v1.IMBizAuth
-	0, // 1: fp.v1.IMGatewayService.GetAppIMConfig:input_type -> fp.v1.GetAppIMConfigRequest
-	3, // 2: fp.v1.IMGatewayService.VerifyAppCredential:input_type -> fp.v1.VerifyAppCredentialRequest
-	1, // 3: fp.v1.IMGatewayService.GetAppIMConfig:output_type -> fp.v1.GetAppIMConfigResponse
-	4, // 4: fp.v1.IMGatewayService.VerifyAppCredential:output_type -> fp.v1.VerifyAppCredentialResponse
-	3, // [3:5] is the sub-list for method output_type
-	1, // [1:3] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	3, // 0: fp.v1.GetAppIMConfigResponse.biz_auth:type_name -> fp.v1.IMBizAuth
+	2, // 1: fp.v1.GetAppIMConfigResponse.connect_ip_limits:type_name -> fp.v1.IMRateTier
+	0, // 2: fp.v1.IMGatewayService.GetAppIMConfig:input_type -> fp.v1.GetAppIMConfigRequest
+	4, // 3: fp.v1.IMGatewayService.VerifyAppCredential:input_type -> fp.v1.VerifyAppCredentialRequest
+	1, // 4: fp.v1.IMGatewayService.GetAppIMConfig:output_type -> fp.v1.GetAppIMConfigResponse
+	5, // 5: fp.v1.IMGatewayService.VerifyAppCredential:output_type -> fp.v1.VerifyAppCredentialResponse
+	4, // [4:6] is the sub-list for method output_type
+	2, // [2:4] is the sub-list for method input_type
+	2, // [2:2] is the sub-list for extension type_name
+	2, // [2:2] is the sub-list for extension extendee
+	0, // [0:2] is the sub-list for field type_name
 }
 
 func init() { file_fp_v1_im_proto_init() }
@@ -376,7 +446,7 @@ func file_fp_v1_im_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_fp_v1_im_proto_rawDesc), len(file_fp_v1_im_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   5,
+			NumMessages:   6,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

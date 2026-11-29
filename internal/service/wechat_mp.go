@@ -18,6 +18,7 @@ import (
 
 	"github.com/basicfu/fp/internal/domain"
 	"github.com/basicfu/fp/internal/notify"
+	"github.com/basicfu/fp/internal/ratelimit"
 	"github.com/basicfu/fp/internal/wechatmp"
 )
 
@@ -42,6 +43,8 @@ type WechatMPService struct {
 	pub EventPublisher
 	// events 写可靠投递的 wechat_subscription 事件。为 nil 时不写。
 	events AppEventAppender
+	// limits 为 nil 时取二维码不限频。
+	limits *Limits
 
 	mu    sync.Mutex
 	cache map[string]*notify.WechatMPAccount // key 是 id@updated_at，改配置自然换新
@@ -64,6 +67,11 @@ func WithWechatMPPublisher(pub EventPublisher) WechatMPOption {
 // 原来的即时推送保留：老 SDK 只认 WechatSubscriptionChanged。
 func WithWechatMPEvents(ev AppEventAppender) WechatMPOption {
 	return func(s *WechatMPService) { s.events = ev }
+}
+
+// WithWechatMPLimits 给取订阅二维码加限频。
+func WithWechatMPLimits(l *Limits) WechatMPOption {
+	return func(s *WechatMPService) { s.limits = l }
 }
 
 // NewWechatMPService 构造 WechatMPService。
@@ -139,6 +147,9 @@ func (s *WechatMPService) CreateSubscribeQR(ctx context.Context, appID string, u
 	}
 	a, err := s.account(ctx)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.limits.admitByAppID(ctx, appID, userItem(ratelimit.NotifyQRUser, userID)); err != nil {
 		return nil, err
 	}
 	token, err := randomToken()

@@ -5,9 +5,11 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/basicfu/fp/internal/domain"
+	"github.com/basicfu/fp/sdk/resp"
 )
 
 // errTable 整张照搬业务方原实现(设备、分组类错误码留在业务方)。客户端把 404 当"接口未上线",
@@ -77,6 +79,24 @@ func canceled(err error) bool {
 	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
+// rateLimited:新格式把等待时间放 data.retry_after_ms,老格式放 detail。
+func (h *handler) rateLimited(w http.ResponseWriter, err error) {
+	_, msg, de := asDomain(err)
+	var ms int64
+	if de != nil {
+		ms, _ = de.Detail["retryAfterMs"].(int64)
+	}
+	e := errTable["rate_limited"]
+	if msg == "" {
+		msg = e.msg
+	}
+	if resp.IsV2(w) {
+		resp.Fail(w, "rate_limited", msg, map[string]int64{"retry_after_ms": ms}, e.status)
+		return
+	}
+	writeJSON(w, e.status, errBody{Code: "rate_limited", Msg: msg, Detail: strconv.FormatInt(ms, 10), Time: h.now().UnixMilli()})
+}
+
 // loginErr 对应原实现 writeFPErr:登录、发登录短信。结构化错误自带的文案是给用户看的(限流剩余时间、账号冻结),优先透传。
 func (h *handler) loginErr(w http.ResponseWriter, op string, err error) {
 	code, msg, de := asDomain(err)
@@ -91,7 +111,7 @@ func (h *handler) loginErr(w http.ResponseWriter, op string, err error) {
 		slog.Warn("accountapi: 服务不可用", "op", op, "code", code, "err", err)
 		h.writeErr(w, "unavailable", "")
 	case errors.Is(err, domain.ErrRateLimited):
-		h.writeErr(w, "rate_limited", msg)
+		h.rateLimited(w, err)
 	case errors.Is(err, domain.ErrInvalidArgument):
 		h.writeErr(w, "bad_request", msg)
 	case de != nil:
@@ -195,7 +215,7 @@ func (h *handler) manageErr(w http.ResponseWriter, op, taken string, err error) 
 		slog.Warn("accountapi: 服务不可用", "op", op, "code", code, "err", err)
 		h.writeErr(w, "unavailable", msgServiceUnavailable)
 	case errors.Is(err, domain.ErrRateLimited):
-		h.writeErr(w, "rate_limited", msg)
+		h.rateLimited(w, err)
 	case errors.Is(err, domain.ErrInvalidArgument):
 		h.writeErr(w, "bad_request", msg)
 	case errors.Is(err, domain.ErrForbidden):
@@ -216,6 +236,8 @@ func (h *handler) deleteErr(w http.ResponseWriter, err error) {
 	case internalish(err) && !canceled(err):
 		slog.Warn("accountapi: 注销不可用", "err", err)
 		h.writeErr(w, "unavailable", "注销服务暂不可用，请稍后重试")
+	case errors.Is(err, domain.ErrRateLimited):
+		h.rateLimited(w, err)
 	case errors.Is(err, domain.ErrForbidden):
 		h.writeErr(w, "forbidden", "")
 	case errors.Is(err, domain.ErrNotFound):

@@ -73,7 +73,7 @@ func TestRequestDeletionEntersCoolingOffAndRevokesEverySession(t *testing.T) {
 		t.Fatalf("Issue: %v", err)
 	}
 
-	purgeAt, err := e.accounts.RequestDeletion(ctx, first.User.ID)
+	purgeAt, err := e.accounts.RequestDeletion(ctx, "", first.User.ID)
 	if err != nil {
 		t.Fatalf("RequestDeletion: %v", err)
 	}
@@ -104,14 +104,14 @@ func TestRequestDeletionIsIdempotentAndSelfHeals(t *testing.T) {
 	ctx := context.Background()
 	res := e.passwordLogin(t, "13800138000")
 
-	firstAt, err := e.accounts.RequestDeletion(ctx, res.User.ID)
+	firstAt, err := e.accounts.RequestDeletion(ctx, "", res.User.ID)
 	if err != nil {
 		t.Fatalf("第一次提交: %v", err)
 	}
 	e.backdateDeletion(t, res.User.ID, 3)
 	before, _ := e.users.GetByID(ctx, res.User.ID)
 
-	againAt, err := e.accounts.RequestDeletion(ctx, res.User.ID)
+	againAt, err := e.accounts.RequestDeletion(ctx, "", res.User.ID)
 	if err != nil {
 		t.Fatalf("重复提交: %v", err)
 	}
@@ -131,7 +131,7 @@ func TestRequestDeletionIsIdempotentAndSelfHeals(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Issue: %v", err)
 	}
-	if _, err := e.accounts.RequestDeletion(ctx, res.User.ID); err != nil {
+	if _, err := e.accounts.RequestDeletion(ctx, "", res.User.ID); err != nil {
 		t.Fatalf("重试: %v", err)
 	}
 	if _, err := e.sess.Validate(ctx, leftover.Token, e.app); !errors.Is(err, domain.ErrUnauthorized) {
@@ -149,7 +149,7 @@ func TestRequestDeletionUsesConfiguredCoolingOff(t *testing.T) {
 	res := e.passwordLogin(t, "13800138000")
 
 	accounts := service.NewAccountService(e.users, e.sess, noopEpochs{}, e.logs, service.WithDeletionCoolingOff(30*24*time.Hour))
-	purgeAt, err := accounts.RequestDeletion(ctx, res.User.ID)
+	purgeAt, err := accounts.RequestDeletion(ctx, "", res.User.ID)
 	if err != nil {
 		t.Fatalf("RequestDeletion: %v", err)
 	}
@@ -171,22 +171,22 @@ func TestRequestDeletionRejectsFrozenDeletedAndMissing(t *testing.T) {
 	if _, err := e.accounts.SetStatus(ctx, frozen.User.ID, domain.UserStatusFrozen); err != nil {
 		t.Fatalf("冻结: %v", err)
 	}
-	_, err := e.accounts.RequestDeletion(ctx, frozen.User.ID)
+	_, err := e.accounts.RequestDeletion(ctx, "", frozen.User.ID)
 	wantCode(t, err, domain.CodeAccountFrozen, domain.ErrForbidden)
 	if u, _ := e.users.GetByID(ctx, frozen.User.ID); u.Status != domain.UserStatusFrozen {
 		t.Fatalf("被拒的提交改了状态: %s", u.Status)
 	}
 
 	gone := e.passwordLogin(t, "13800138002")
-	if _, err := e.accounts.RequestDeletion(ctx, gone.User.ID); err != nil {
+	if _, err := e.accounts.RequestDeletion(ctx, "", gone.User.ID); err != nil {
 		t.Fatalf("RequestDeletion: %v", err)
 	}
 	e.backdateDeletion(t, gone.User.ID, 8)
 	e.sweep(t)
-	_, err = e.accounts.RequestDeletion(ctx, gone.User.ID)
+	_, err = e.accounts.RequestDeletion(ctx, "", gone.User.ID)
 	wantCode(t, err, domain.CodeAccountUnavailable, domain.ErrForbidden)
 
-	_, err = e.accounts.RequestDeletion(ctx, uuid.New())
+	_, err = e.accounts.RequestDeletion(ctx, "", uuid.New())
 	wantCode(t, err, domain.CodeUserNotFound, domain.ErrNotFound)
 }
 
@@ -207,7 +207,7 @@ func TestLoginDuringCoolingOffSurvivesSweep(t *testing.T) {
 	e := newAuthEnv(t)
 	ctx := context.Background()
 	res := e.passwordLogin(t, "13800138000")
-	if _, err := e.accounts.RequestDeletion(ctx, res.User.ID); err != nil {
+	if _, err := e.accounts.RequestDeletion(ctx, "", res.User.ID); err != nil {
 		t.Fatalf("RequestDeletion: %v", err)
 	}
 	e.backdateDeletion(t, res.User.ID, 6)
@@ -264,7 +264,7 @@ func TestSweepPurgesDueDeletionAndArchives(t *testing.T) {
 	// 不相干的用户，确认清理只动到期的那一个。
 	bystander := e.passwordLogin(t, "13900139000")
 
-	if _, err := e.accounts.RequestDeletion(ctx, uid); err != nil {
+	if _, err := e.accounts.RequestDeletion(ctx, "", uid); err != nil {
 		t.Fatalf("RequestDeletion: %v", err)
 	}
 	if purged, _ := e.sweep(t); purged != 0 {
@@ -370,7 +370,7 @@ func TestSweepExpiresArchive(t *testing.T) {
 	var ids []uuid.UUID
 	for _, phone := range []string{"13800138000", "13900139000"} {
 		res := e.passwordLogin(t, phone)
-		if _, err := e.accounts.RequestDeletion(ctx, res.User.ID); err != nil {
+		if _, err := e.accounts.RequestDeletion(ctx, "", res.User.ID); err != nil {
 			t.Fatalf("RequestDeletion: %v", err)
 		}
 		e.backdateDeletion(t, res.User.ID, 7)
@@ -416,7 +416,7 @@ func TestSweepIsSafeAcrossConcurrentInstances(t *testing.T) {
 	const n = 30
 	for i := 0; i < n; i++ {
 		u := newActiveUserWith(t, e.users)
-		if _, err := e.accounts.RequestDeletion(ctx, u.ID); err != nil {
+		if _, err := e.accounts.RequestDeletion(ctx, "", u.ID); err != nil {
 			t.Fatalf("RequestDeletion: %v", err)
 		}
 	}
@@ -471,7 +471,7 @@ func TestReviveDoesNotOverwriteConcurrentPurge(t *testing.T) {
 	e := newAuthEnv(t)
 	ctx := context.Background()
 	u := newActiveUserWith(t, e.users)
-	if _, err := e.accounts.RequestDeletion(ctx, u.ID); err != nil {
+	if _, err := e.accounts.RequestDeletion(ctx, "", u.ID); err != nil {
 		t.Fatalf("RequestDeletion: %v", err)
 	}
 

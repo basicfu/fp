@@ -13,6 +13,7 @@ import (
 	"golang.org/x/sync/singleflight"
 
 	"github.com/basicfu/fp/internal/im/model"
+	"github.com/basicfu/fp/internal/ratelimit"
 )
 
 // Fetcher 是本包对 fp 的全部依赖。
@@ -41,10 +42,13 @@ type Source struct {
 	// apps 的键是调用方用过的标识：规范 app_id，外加握手帧里出现过的应用 code。
 	// 值里的 AppID 恒为规范 app_id，热路径（Push、撤销）只用它查。
 	apps map[string]model.AppConfig
+	// connect 是加载过的各应用的连接限频档位，键是规范 app_id。失效时不清：握手还没读到应用标识就要用它，
+	// 清掉会让下一次加载之前的连接退回默认值。
+	connect map[string][]ratelimit.Tier
 }
 
 func New(f Fetcher, onLoad func(app string)) *Source {
-	return &Source{f: f, onLoad: onLoad, apps: map[string]model.AppConfig{}}
+	return &Source{f: f, onLoad: onLoad, apps: map[string]model.AppConfig{}, connect: map[string][]ratelimit.Tier{}}
 }
 
 // Load 确保 app 的配置已在缓存里。有网络 I/O，只在冷路径调用。
@@ -78,6 +82,11 @@ func (s *Source) Load(ctx context.Context, app string) error {
 		_, known := s.apps[cfg.AppID]
 		s.apps[app] = cfg
 		s.apps[cfg.AppID] = cfg
+		if len(cfg.ConnectLimits) > 0 {
+			s.connect[cfg.AppID] = cfg.ConnectLimits
+		} else {
+			delete(s.connect, cfg.AppID)
+		}
 		fn := s.onLoad
 		s.mu.Unlock()
 		// 回调在锁外调用：它是调用方给的任意代码，拿着 s.mu 调用它意味着
@@ -88,6 +97,18 @@ func (s *Source) Load(ctx context.Context, app string) error {
 		return nil, nil
 	})
 	return err
+}
+
+// ConnectLimits 返回按 IP 的连接限频档位。握手在读第一帧之前就要判，那时还不知道是哪个应用，
+// 所以取加载过的应用里最宽的一份；一个都没有或没有共同窗口时返回 nil，调用方用默认值。
+func (s *Source) ConnectLimits() []ratelimit.Tier {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	sets := make([][]ratelimit.Tier, 0, len(s.connect))
+	for _, t := range s.connect {
+		sets = append(sets, t)
+	}
+	return ratelimit.LoosestTiers(sets)
 }
 
 // Get 是纯内存读：握手与 Push 的热路径都会调它。

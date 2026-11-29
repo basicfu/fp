@@ -29,6 +29,7 @@ import (
 	"github.com/basicfu/fp/internal/im/registry"
 	"github.com/basicfu/fp/internal/im/wsapi"
 	"github.com/basicfu/fp/internal/logging"
+	"github.com/basicfu/fp/internal/ratelimit"
 )
 
 func main() {
@@ -233,13 +234,18 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger, opt serveO
 	// Run 随 ctx 退出不丢数据：关闭时拆连接产生的脏集合由 shutdown 里的 Drain 写完
 	go gidx.Run(ctx)
 	go renewLoop(ctx, h, conns, gidx, cfg.Conn.FieldRenew.Std())
-	guests := wsapi.NewGuestLimiter()
-	go sweepLoop(ctx, guests)
+	// 用网关自己的 Redis：同一 IP 的各档带同一哈希标签，集群也能一次判完。
+	guard := ratelimit.NewGuard(rdb)
 	go statsLoop(ctx, h, log, statsInterval)
 
 	mux := http.NewServeMux()
 	mux.Handle("/ws", wsapi.New(wsapi.Deps{
-		Hub: h, Conns: conns, Live: live, Auth: authn, Apps: appSrc, Guests: guests,
+		Hub: h, Conns: conns, Live: live, Auth: authn, Apps: appSrc,
+		ConnectLimit: func(ctx context.Context, ip string) (*ratelimit.Blocked, error) {
+			subject := ratelimit.NormalizeIP(ip)
+			return guard.Admit(ctx, ratelimit.Config{Rules: ratelimit.Rules{ratelimit.IMConnectIP: apps.ConnectLimits()}},
+				ratelimit.Item{Rule: ratelimit.IMConnectIP, Subject: subject, Log: subject})
+		},
 		Cfg: wsapi.Config{AuthTimeout: cfg.Conn.AuthTimeout.Std(), IdleTimeout: cfg.Conn.IdleTimeout.Std(), SendQueue: cfg.Conn.SendQueue},
 	}))
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
@@ -628,20 +634,5 @@ func renewLoop(ctx context.Context, h *hub.Hub, conns *registry.Conns, gidx *reg
 			_ = conns.Renew(ctx, g.app, g.sub, ids)
 		}
 		_ = gidx.RewriteAll(ctx)
-	}
-}
-
-// sweepLoop 每分钟清一次访客限流器里的过期桶（债务 3）：GuestLimiter.Sweep
-// 不被定期调用的话，见过的 (app, IP) 桶只会随时间无限增长，永远不会被回收。
-func sweepLoop(ctx context.Context, g *wsapi.GuestLimiter) {
-	t := time.NewTicker(time.Minute)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-			g.Sweep(time.Now())
-		}
 	}
 }

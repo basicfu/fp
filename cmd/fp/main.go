@@ -27,6 +27,7 @@ import (
 	"github.com/basicfu/fp/internal/logging"
 	"github.com/basicfu/fp/internal/notify"
 	"github.com/basicfu/fp/internal/objstore"
+	"github.com/basicfu/fp/internal/ratelimit"
 	"github.com/basicfu/fp/internal/service"
 	"github.com/basicfu/fp/internal/store"
 	"github.com/basicfu/fp/web"
@@ -160,9 +161,7 @@ func run() error {
 	if objects != nil {
 		go service.NewObjectGC(pool, objects).Run(ctx, objectGCInterval)
 	}
-	loginCodes := service.NewLoginCodeService(rdb,
-		service.WithLoginCodeRateRules(codeRateRules(cfg.VerifyCode.RateLimit.SMS)...),
-		service.WithEmailCodeRateRules(codeRateRules(cfg.VerifyCode.RateLimit.Email)...))
+	loginCodes := service.NewLoginCodeService(rdb)
 
 	registry := connector.NewRegistry()
 	if err := registry.Register(connector.NewPassword(userSvc)); err != nil {
@@ -200,7 +199,27 @@ func run() error {
 	imCredSvc := service.NewIMCredentialService(pool)
 	accessKeySvc := service.NewAccessKeyService(pool, revokePub)
 
-	configSvc := service.NewConfigService(pool, configPub)
+	configSvc := service.NewConfigService(pool, configPub,
+		service.WithConfigPushHook(func(ctx context.Context, appID uuid.UUID, typ string) {
+			if typ != domain.ConfigTypeDefault {
+				return
+			}
+			app, err := appSvc.GetByID(ctx, appID)
+			if err == nil && app.IM.Enabled {
+				err = configPub.PublishIM(ctx, app.ID, app.AppID)
+			}
+			if err != nil {
+				log.Warn("通知 fp-im 刷新连接限频失败,要等它下次加载该应用才生效", "appId", appID, "err", err)
+			}
+		}))
+
+	// 发码收件人规则的默认值来自系统配置，控制台「限频规则」页配了的以页面为准。
+	guard := ratelimit.NewGuard(rdb,
+		ratelimit.WithDefault(ratelimit.SMSSendTarget, rateTiers(cfg.VerifyCode.RateLimit.SMS)),
+		ratelimit.WithDefault(ratelimit.EmailSendTarget, rateTiers(cfg.VerifyCode.RateLimit.Email)))
+	rateRules := service.NewRateRules(configSvc)
+	go rateRules.Run(ctx, configPub)
+	limits := service.NewLimits(guard, rateRules, appSvc)
 
 	// 供应商类型写死在代码里；log 类型只在非 prod 环境可建，本机不用真实凭据就能走通整条通知链路。
 	// 只认 DEV：staging 之类的非 prod 环境未必连得到这台代理。
@@ -211,7 +230,7 @@ func run() error {
 		log.Info("通知模块走开发代理", "proxy", notify.DevProxy)
 	}
 	wechatMPSvc := service.NewWechatMPService(pool, rdb, service.WithWechatMPPublisher(revokePub),
-		service.WithWechatMPEvents(appEvents))
+		service.WithWechatMPEvents(appEvents), service.WithWechatMPLimits(limits))
 	notifySvc := service.NewNotifyService(pool, rdb, notify.DefaultRegistry(), service.WithNotifyProd(cfg.IsProd()),
 		service.WithNotifyRecipients(domain.NotifyChannelWechatMP, wechatMPSvc.ResolveRecipient))
 
@@ -221,6 +240,7 @@ func run() error {
 		Sessions: sessionSvc,
 		Logs:     logSvc,
 		Registry: registry,
+		Limits:   limits,
 		Codes:    loginCodes,
 		Notifier: notifySvc,
 		// 短信验证码模板固定是 verify_code，邮件的可在系统配置里改。
@@ -233,7 +253,7 @@ func run() error {
 
 	accountSvc := service.NewAccountService(userSvc, sessionSvc, epochStore, logSvc,
 		service.WithDeletionCoolingOff(time.Duration(cfg.AccountDeletion.CoolingOffDays)*24*time.Hour),
-		service.WithAccountEvents(appEvents))
+		service.WithAccountEvents(appEvents), service.WithAccountLimits(limits))
 	// 每个实例都跑：领取用行锁跳过，多实例并发不会重复处理，也不需要选主。
 	go accountSvc.RunDeletionSweep(ctx, deletionSweepInterval)
 
@@ -272,6 +292,7 @@ func run() error {
 			Registry:      registry,
 			Authz:         authzSvc,
 			Configs:       configSvc,
+			RateLimits:    service.NewRateLimitAdmin(appSvc, configSvc, guard),
 			SystemConfigs: systemConfigs,
 			IMCreds:       imCredSvc,
 			AccessKeys:    accessKeySvc,
@@ -321,6 +342,7 @@ func run() error {
 		Pub:        revokePub,
 		Authz:      authzSvc,
 		Configs:    configSvc,
+		Limits:     limits,
 		ConfigPub:  configPub,
 		AccessKeys: accessKeySvc,
 		Notify:     notifySvc,
@@ -424,12 +446,11 @@ func openObjectStore(cfg config.OSS) objstore.Store {
 	return objects
 }
 
-// codeRateRules 把系统配置里的发码频率规则换成服务层的。规则名进 Redis 计数键:按时长命名,
-// 改了某条的 limit 计数接着算,改了 window 就是一条新规则、从零算。
-func codeRateRules(rules []config.RateRule) []service.LoginCodeRateRule {
-	out := make([]service.LoginCodeRateRule, 0, len(rules))
+// rateTiers 把系统配置里的发码频率规则换成限频档位。
+func rateTiers(rules []config.RateRule) []ratelimit.Tier {
+	out := make([]ratelimit.Tier, 0, len(rules))
 	for _, r := range rules {
-		out = append(out, service.LoginCodeRateRule{Name: r.Window.String(), Window: r.Window, Limit: r.Limit})
+		out = append(out, ratelimit.Tier{Window: ratelimit.FormatWindow(r.Window), Limit: int64(r.Limit)})
 	}
 	return out
 }

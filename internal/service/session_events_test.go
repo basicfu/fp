@@ -247,7 +247,7 @@ func TestEventLoggedOutReasonPerRevocation(t *testing.T) {
 			return e.accounts.ResetPassword(context.Background(), res.User.ID, "another-password-1")
 		}},
 		{domain.RevokeReasonDeletion, func(e *eventEnv, res *service.LoginResult) error {
-			_, err := e.accounts.RequestDeletion(context.Background(), res.User.ID)
+			_, err := e.accounts.RequestDeletion(context.Background(), "", res.User.ID)
 			return err
 		}},
 	}
@@ -290,7 +290,7 @@ func TestEventAccountDeletedGoesToEveryEventApp(t *testing.T) {
 	other := newEventApp(t, e.apps, "other", true)
 	off := newEventApp(t, e.apps, "off", false)
 	res := e.loginWithRef(t, "13800000001", "dev-1")
-	if _, err := e.accounts.RequestDeletion(context.Background(), res.User.ID); err != nil {
+	if _, err := e.accounts.RequestDeletion(context.Background(), "", res.User.ID); err != nil {
 		t.Fatal(err)
 	}
 	e.backdateDeletion(t, res.User.ID, 30)

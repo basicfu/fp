@@ -5,14 +5,12 @@ import (
 	"crypto/rand"
 	"fmt"
 	"math/big"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 
 	"github.com/basicfu/fp/internal/domain"
-	"github.com/basicfu/fp/internal/store"
 )
 
 const (
@@ -23,24 +21,6 @@ const (
 	// loginCodeLength 是验证码位数。
 	loginCodeLength = 6
 )
-
-// LoginCodeRateRule 是一条发码频率规则，按收件人（手机号 / 邮箱）计数。
-type LoginCodeRateRule struct {
-	Name   string
-	Window time.Duration
-	Limit  int
-}
-
-// DefaultLoginCodeRateRules 是发码的默认频率限制，取自 3s 的 risk:smssend 策略。
-//
-// 短信是花钱的外部资源：没有限制，一个手机号就能被无限刷验证码，账单和骚扰都是真的。
-func DefaultLoginCodeRateRules() []LoginCodeRateRule {
-	return []LoginCodeRateRule{
-		{Name: "30s", Window: 30 * time.Second, Limit: 1},
-		{Name: "1h", Window: time.Hour, Limit: 5},
-		{Name: "1d", Window: 24 * time.Hour, Limit: 10},
-	}
-}
 
 // issueScript 原子地「还能用的码就复用并续期，否则存新的」。拆成 GET + SET 两步，并发的两次
 // 发码会各生成一个码、后写的顶掉先写的，先发出去的那条短信里的码就成了废码。
@@ -89,60 +69,15 @@ end
 return 0
 `)
 
-// LoginCodeService 负责短信登录验证码的发码限流、签发与一次性校验。
-// 验证码怎么送到手机上不归它管，见 AuthService.SendLoginCode。
+// LoginCodeService 负责短信登录验证码的签发与一次性校验。发码频率见 Limits，
+// 验证码怎么送到手机上见 AuthService.SendLoginCode。
 type LoginCodeService struct {
-	rdb     *redis.Client
-	limiter *store.RateLimiter
-	rules   []LoginCodeRateRule // 短信
-	email   []LoginCodeRateRule // 邮件
-}
-
-// LoginCodeOption 调整 LoginCodeService。
-type LoginCodeOption func(*LoginCodeService)
-
-// WithLoginCodeRateRules 替换短信与邮件两个渠道的发码频率规则；不带参数调用即关闭限制，测试用。
-// 不传这个选项就套用 DefaultLoginCodeRateRules：忘了配和明确不要，后者必须写出来。
-func WithLoginCodeRateRules(rules ...LoginCodeRateRule) LoginCodeOption {
-	return func(s *LoginCodeService) { s.rules, s.email = rules, rules }
-}
-
-// WithEmailCodeRateRules 只换邮件渠道的规则，要放在 WithLoginCodeRateRules 之后。
-func WithEmailCodeRateRules(rules ...LoginCodeRateRule) LoginCodeOption {
-	return func(s *LoginCodeService) { s.email = rules }
+	rdb *redis.Client
 }
 
 // NewLoginCodeService 构造 LoginCodeService。
-func NewLoginCodeService(rdb *redis.Client, opts ...LoginCodeOption) *LoginCodeService {
-	s := &LoginCodeService{rdb: rdb, limiter: store.NewRateLimiter(rdb), rules: DefaultLoginCodeRateRules(), email: DefaultLoginCodeRateRules()}
-	for _, o := range opts {
-		o(s)
-	}
-	return s
-}
-
-// AllowSend 检查该收件人（手机号或邮箱，按渠道各用各的规则）现在能不能再发一条验证码，超限返回 ErrRateLimited。
-//
-// 必须先于 Issue 调用：被限流的请求不该生成新码，更不能占用供应商额度。
-func (s *LoginCodeService) AllowSend(ctx context.Context, phone string) error {
-	rules := s.rules
-	if strings.Contains(phone, "@") { // 收件人已规整过:手机号不会带 @
-		rules = s.email
-	}
-	for _, rule := range rules {
-		allowed, retryAfter, err := s.limiter.Allow(ctx, "logincode:"+rule.Name+":"+phone, rule.Window, rule.Limit)
-		if err != nil {
-			return err
-		}
-		if !allowed {
-			// retryAfterMs 同时进 msg 与 detail：msg 给终端用户看，detail 里的
-			// 结构化值让接入方能直接做倒计时，不必从文案里正则抠数字。
-			return domain.Failf(domain.ErrRateLimited, domain.CodeRateLimited,
-				"发送过于频繁，请 %d 秒后重试", int(retryAfter.Seconds())+1).
-				WithField("retryAfterMs", retryAfter.Milliseconds())
-		}
-	}
-	return nil
+func NewLoginCodeService(rdb *redis.Client) *LoginCodeService {
+	return &LoginCodeService{rdb: rdb}
 }
 
 // Issue 返回该手机号当前有效的验证码：还能用的就原样返回（并续期），否则生成新的并存储。
@@ -205,7 +140,11 @@ func (s *LoginCodeService) verify(ctx context.Context, key, tryKey, code string)
 	if res == 1 {
 		return nil
 	}
-	return domain.Failf(domain.ErrInvalidCredential, domain.CodeCodeInvalid, "验证码不正确或已过期")
+	invalid := domain.Failf(domain.ErrInvalidCredential, domain.CodeCodeInvalid, "验证码不正确或已过期")
+	if res == -2 {
+		return annotate(reasonCodeExhausted, invalid)
+	}
+	return invalid
 }
 
 func loginCodeKey(phone string) string    { return "fp:code:login:" + phone }

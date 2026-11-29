@@ -11,6 +11,7 @@ import (
 
 	"github.com/basicfu/fp/internal/connector"
 	"github.com/basicfu/fp/internal/domain"
+	"github.com/basicfu/fp/internal/ratelimit"
 )
 
 // OAuthCallbackPath 是三方回调在 fp 上的路径，拼在 public_url 后面。
@@ -136,6 +137,14 @@ func (s *AuthService) startOAuth(ctx context.Context, in OAuthStartInput, bindUs
 		return nil, domain.Failf(domain.ErrInvalidArgument, domain.CodeInvalidArgument, "mode 只能是 web 或 desktop，收到 %q", in.Mode)
 	}
 
+	// 只数发起：换票和轮询不计，参数不对的请求也不消耗额度。
+	item := ipItem(ratelimit.WechatLoginIP, ratelimit.IPFrom(ctx))
+	if bindUser != uuid.Nil {
+		item = userItem(ratelimit.WechatBindUser, bindUser)
+	}
+	if err := s.deps.Limits.admit(ctx, app.ID, item); err != nil {
+		return nil, err
+	}
 	state, err := randomToken()
 	if err != nil {
 		return nil, err
@@ -354,7 +363,14 @@ func (s *AuthService) BindPhone(ctx context.Context, in BindPhoneInput) (*LoginR
 	if connector.DetectIdentityType(phone) != domain.IdentityTypePhone {
 		return nil, domain.Failf(domain.ErrInvalidArgument, domain.CodePhoneInvalid, "手机号格式不正确")
 	}
+	item := ipItem(ratelimit.VerifyFailIP, in.IP)
+	if err := s.deps.Limits.admit(ctx, app.ID, item); err != nil {
+		s.logFailure(ctx, app, login, domain.IdentityTypePhone, phone, err)
+		return nil, err
+	}
 	if err := s.deps.Codes.Verify(ctx, phone, strings.TrimSpace(in.Code)); err != nil {
+		s.deps.Limits.fail(ctx, app.ID, err, item)
+		warnExhausted(err, domain.IdentityTypePhone, phone, in.IP)
 		s.logFailure(ctx, app, login, domain.IdentityTypePhone, phone, err)
 		return nil, err
 	}
@@ -409,6 +425,9 @@ func (s *AuthService) ExchangeAppCode(ctx context.Context, in OAuthClient, connT
 	code = strings.TrimSpace(code)
 	if code == "" {
 		return nil, domain.Fail(domain.ErrInvalidArgument, domain.CodeInvalidArgument, "code 不能为空")
+	}
+	if err := s.deps.Limits.admit(ctx, app.ID, ipItem(ratelimit.WechatLoginIP, in.IP)); err != nil {
+		return nil, err
 	}
 	p, err := conn.Exchange(ctx, cfg, code)
 	if err != nil {

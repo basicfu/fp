@@ -37,7 +37,7 @@ const applicationColumns = `
 	idle_timeout_seconds, idle_timeout_mobile_seconds, max_lifetime_seconds,
 	rotate_interval_seconds, extend_interval_seconds, token_cache_ttl_seconds,
 	cookie_domain, redirect_uris, grant_types, default_role_key,
-	im_enabled, im_conn_policy, im_conn_limit, im_allow_guest, im_guest_ip_rate, im_biz_auth,
+	im_enabled, im_conn_policy, im_conn_limit, im_allow_guest, im_biz_auth,
 	domains, account,
 	(extract(epoch from created_at) * 1000)::bigint,
 	(extract(epoch from updated_at) * 1000)::bigint`
@@ -636,7 +636,7 @@ func scanApplication(r rowScanner) (*domain.Application, error) {
 		&app.Session.IdleTimeoutSeconds, &app.Session.IdleTimeoutMobileSeconds, &app.Session.MaxLifetimeSeconds,
 		&app.Session.RotateIntervalSeconds, &app.Session.ExtendIntervalSeconds, &app.Session.TokenCacheTTLSeconds,
 		&app.CookieDomain, &app.RedirectURIs, &app.GrantTypes, &app.DefaultRoleKey,
-		&app.IM.Enabled, &app.IM.ConnPolicy, &app.IM.ConnLimit, &app.IM.AllowGuest, &app.IM.GuestIPRate, &bizAuth,
+		&app.IM.Enabled, &app.IM.ConnPolicy, &app.IM.ConnLimit, &app.IM.AllowGuest, &bizAuth,
 		&app.Domains, &account,
 		&app.CreatedAt, &app.UpdatedAt,
 	)
@@ -711,12 +711,11 @@ func (s *ApplicationService) SetIMConfig(ctx context.Context, id uuid.UUID, cfg 
 			im_conn_policy   = $3,
 			im_conn_limit    = $4,
 			im_allow_guest   = $5,
-			im_guest_ip_rate = $6,
-			im_biz_auth      = $7,
+			im_biz_auth      = $6,
 			updated_at       = now()
 		WHERE id = $1
 		RETURNING `+applicationColumns,
-		id, cfg.Enabled, cfg.ConnPolicy, cfg.ConnLimit, cfg.AllowGuest, cfg.GuestIPRate, bizAuth)
+		id, cfg.Enabled, cfg.ConnPolicy, cfg.ConnLimit, cfg.AllowGuest, bizAuth)
 
 	app, err := scanApplication(row)
 	if errors.Is(err, pgx.ErrNoRows) {

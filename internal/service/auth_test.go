@@ -3,6 +3,9 @@ package service_test
 import (
 	"context"
 	"errors"
+	"github.com/basicfu/fp/internal/ratelimit"
+	"github.com/redis/go-redis/v9"
+	"slices"
 	"testing"
 	"time"
 
@@ -30,15 +33,28 @@ type authEnv struct {
 	// pool 用于少数需要绕过 service 层直接改库的用例（例如制造"应用已停用"这种
 	// 第一阶段还没有管理接口可以到达的状态）。
 	pool *pgxpool.Pool
+	rdb  *redis.Client
 	// objects 是头像用的内存对象存储。
 	objects *objstore.Memory
 }
 
-// newAuthEnv 默认不限制发码频率：好几个用例要对同一个手机号连发验证码。
-// 要测限制本身的用例传 WithLoginCodeRateRules 进来。
-func newAuthEnv(t *testing.T, codeOpts ...service.LoginCodeOption) *authEnv {
+// envOpt 是测试环境的开关。
+type envOpt int
+
+// withLimits 接上真实的限频规则。
+const withLimits envOpt = 1
+
+func testLimits(pool *pgxpool.Pool, rdb *redis.Client, apps *service.ApplicationService, opts []envOpt) *service.Limits {
+	if !slices.Contains(opts, withLimits) {
+		return nil
+	}
+	return service.NewLimits(ratelimit.NewGuard(rdb, ratelimit.WithCallTimeout(10*time.Second)), service.NewRateRules(service.NewConfigService(pool, nil)), apps)
+}
+
+// newAuthEnv 默认不限频：好几个用例要对同一个手机号连发验证码。要测限频的用例传 withLimits。
+func newAuthEnv(t *testing.T, opts ...envOpt) *authEnv {
 	t.Helper()
-	return newAuthEnvWithClock(t, func() int64 { return time.Now().UnixMilli() }, codeOpts...)
+	return newAuthEnvWithClock(t, func() int64 { return time.Now().UnixMilli() }, opts...)
 }
 
 // newAuthEnvWithClock 用给定的时钟构造 SessionService。
@@ -46,7 +62,7 @@ func newAuthEnv(t *testing.T, codeOpts ...service.LoginCodeOption) *authEnv {
 // 时钟是这套代码里唯一一个"能精确插在某个内部步骤上"的可注入依赖，
 // 用它当同步点可以确定地复现并发交错，不必去赌真实 goroutine 的时序——
 // session_revoke_test.go 的 TestRevokeAnnounceSurvivesCtxCancellation 是同一手法。
-func newAuthEnvWithClock(t *testing.T, now func() int64, codeOpts ...service.LoginCodeOption) *authEnv {
+func newAuthEnvWithClock(t *testing.T, now func() int64, opts ...envOpt) *authEnv {
 	t.Helper()
 	pool := testsupport.NewTestDB(t)
 	rdb := testsupport.NewTestRedis(t)
@@ -57,7 +73,7 @@ func newAuthEnvWithClock(t *testing.T, now func() int64, codeOpts ...service.Log
 	sessions := service.NewSessionServiceWithClock(
 		store.NewSessionStore(rdb), store.NewRevokePublisher(rdb), epochs, now)
 	logs := service.NewLoginLogService(pool)
-	codes := service.NewLoginCodeService(rdb, append([]service.LoginCodeOption{service.WithLoginCodeRateRules()}, codeOpts...)...)
+	codes := service.NewLoginCodeService(rdb)
 	sms := &testsupport.FakeLoginSMS{}
 
 	reg := connector.NewRegistry()
@@ -80,13 +96,15 @@ func newAuthEnvWithClock(t *testing.T, now func() int64, codeOpts ...service.Log
 		}
 	}
 
+	limits := testLimits(pool, rdb, apps, opts)
 	return &authEnv{
 		auth: service.NewAuthService(service.AuthDeps{
 			Apps: apps, Users: users, Sessions: sessions, Logs: logs, Registry: reg,
-			Codes: codes, Notifier: sms,
+			Codes: codes, Notifier: sms, Limits: limits,
 		}),
 		apps: apps, users: users, sess: sessions, logs: logs,
-		accounts: service.NewAccountService(users, sessions, epochs, logs),
+		accounts: service.NewAccountService(users, sessions, epochs, logs, service.WithAccountLimits(limits)),
+		rdb:      rdb,
 		sms:      sms, codes: codes, app: app, pool: pool, objects: objects,
 	}
 }

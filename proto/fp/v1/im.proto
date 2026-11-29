@@ -38,6 +38,7 @@ message GetAppIMConfigResponse {
   // 及 fp-im 的 model.Policy 逐字相同。
   string conn_policy = 2;
   int32 conn_limit = 3;
+  // guest_ip_rate 已停用，服务端恒回 20：老 fp-im 要求允许访客时它 >= 1，回 0 会让它拒绝整份配置。
   int32 guest_ip_rate = 4;
   // biz_auth 不设表示这个应用不支持业务方令牌。
   // 用 message 而不是铺平三个字段：这是"整组有或整组没有"的东西，铺平之后
@@ -47,6 +48,14 @@ message GetAppIMConfigResponse {
   // fp-im 的连接表、路由、撤销都按 app 字符串做键，必须先归一成这一个值——
   // 否则用 code 连上来的 client 与用 app_id 连上来的业务 server 互相找不到。
   string app_id = 6;
+  // connect_ip_limits 是该应用的 IM 连接（按 IP）限频档位，空表示用网关的默认值。
+  repeated IMRateTier connect_ip_limits = 7;
+}
+
+// IMRateTier 是一档限频：window（正整数 + s/m/h/d）内最多 limit 次。
+message IMRateTier {
+  string window = 1;
+  int64 limit = 2;
 }
 
 message IMBizAuth {

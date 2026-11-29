@@ -28,11 +28,25 @@ type ConfigPublisher interface {
 type ConfigService struct {
 	pool *pgxpool.Pool
 	pub  ConfigPublisher // 可为 nil：不推送，只落库
+	// onPush 在推送之后调用，可为 nil。
+	onPush func(ctx context.Context, appID uuid.UUID, typ string)
+}
+
+// ConfigOption 调整 ConfigService。
+type ConfigOption func(*ConfigService)
+
+// WithConfigPushHook 在每次推送之后通知 fn。fp-im 不读配置中心，限频档位变了要靠它转成 IM 配置变更。
+func WithConfigPushHook(fn func(ctx context.Context, appID uuid.UUID, typ string)) ConfigOption {
+	return func(s *ConfigService) { s.onPush = fn }
 }
 
 // NewConfigService 构造 ConfigService。
-func NewConfigService(pool *pgxpool.Pool, pub ConfigPublisher) *ConfigService {
-	return &ConfigService{pool: pool, pub: pub}
+func NewConfigService(pool *pgxpool.Pool, pub ConfigPublisher, opts ...ConfigOption) *ConfigService {
+	s := &ConfigService{pool: pool, pub: pub}
+	for _, o := range opts {
+		o(s)
+	}
+	return s
 }
 
 // ConfigMaxVersions 是每个分区保留的版本数上限，超出的从最老的开始删。
@@ -189,6 +203,22 @@ func (s *ConfigService) Save(
 	ctx context.Context, appID uuid.UUID, typ string,
 	value string, push bool,
 ) (int64, error) {
+	return s.save(ctx, appID, typ, value, push, nil)
+}
+
+// SaveIf 同 Save，但只在当前版本仍是 base 时才存，否则返回 CONFIG_VERSION_CONFLICT。
+// 限频规则页与原始编辑页改的是同一份文本，后保存的一方必须先看到对方的改动。
+func (s *ConfigService) SaveIf(
+	ctx context.Context, appID uuid.UUID, typ string,
+	value string, push bool, base int64,
+) (int64, error) {
+	return s.save(ctx, appID, typ, value, push, &base)
+}
+
+func (s *ConfigService) save(
+	ctx context.Context, appID uuid.UUID, typ string,
+	value string, push bool, base *int64,
+) (int64, error) {
 	if err := checkConfigType(typ); err != nil {
 		return 0, err
 	}
@@ -206,6 +236,9 @@ func (s *ConfigService) Save(
 			SELECT COALESCE(MAX(seq), 0) + 1 FROM config
 			WHERE application_id = $1 AND type = $2`, appID, typ).Scan(&seq); err != nil {
 			return fmt.Errorf("service: 取下一个配置版本号: %w", err)
+		}
+		if base != nil && seq != *base+1 {
+			return domain.Failf(domain.ErrConflict, domain.CodeConfigVersionConflict, "配置已被修改，请刷新后重试")
 		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO config (application_id, type, seq, value)
@@ -237,6 +270,9 @@ func (s *ConfigService) Save(
 			slog.Warn("service: 广播配置变更失败，新值要等实例重启才生效",
 				"appID", appID, "type", typ, "seq", seq, "err", err)
 		}
+	}
+	if push && s.onPush != nil {
+		s.onPush(ctx, appID, typ)
 	}
 	return seq, nil
 }

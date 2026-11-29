@@ -46,7 +46,6 @@ export interface IMConfig {
   connPolicy: IMConnPolicy
   connLimit: number
   allowGuest: boolean
-  guestIpRate: number
   bizAuth: IMBizAuth | null
 }
 
@@ -346,4 +345,34 @@ export interface NotifyLog {
   success: boolean
   error: string
   createdAt: number
+}
+
+// --- 限频规则 -------------------------------------------------------------
+
+export interface RateTier {
+  /** 正整数 + s/m/h/d，例如 15m。 */
+  window: string
+  limit: number
+}
+
+/** 与 GET /applications/{id}/rate-limits 的 rules[] 对应。tiers 为空表示用 defaults。 */
+export interface RateRule {
+  key: string
+  group: string
+  label: string
+  dim: string
+  dimLabel: string
+  kind: 'request' | 'fail'
+  resetOnSuccess: boolean
+  executor: 'fp' | 'kkdesk' | 'host'
+  engine: 'redis' | 'memory' | 'local'
+  observe: boolean
+  msg: string
+  defaults: RateTier[]
+  tiers: RateTier[]
+}
+
+export interface RateLimitsResponse {
+  seq: number
+  rules: RateRule[]
 }

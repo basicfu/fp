@@ -24,6 +24,8 @@ type Deps struct {
 	Registry *connector.Registry
 	Authz    *service.AuthzService
 	Configs  *service.ConfigService
+	// RateLimits 是「限频规则」页的读写。
+	RateLimits *service.RateLimitAdmin
 	// SystemConfigs 管理 fp 自身启动配置的版本化存取，供控制台「系统配置」
 	// 页面使用。
 	SystemConfigs *service.SystemConfigService
@@ -79,6 +81,7 @@ func NewRouter(d Deps) http.Handler {
 	connH := &connectorHandler{registry: d.Registry}
 	authzH := &authzHandler{svc: d.Authz, apps: d.Apps}
 	cfgH := &configHandler{svc: d.Configs}
+	rateH := &rateLimitHandler{svc: d.RateLimits}
 	sysCfgH := &systemConfigHandler{svc: d.SystemConfigs}
 	imCredH := &imCredentialHandler{svc: d.IMCreds}
 	akH := &accessKeyHandler{svc: d.AccessKeys, authz: d.Authz}
@@ -165,6 +168,8 @@ func NewRouter(d Deps) http.Handler {
 			r.Get("/applications/{id}/config/versions", cfgH.listVersions)
 			r.Get("/applications/{id}/config/versions/{seq}", cfgH.getVersion)
 			r.Post("/applications/{id}/config/rollback", cfgH.rollback)
+			r.Get("/applications/{id}/rate-limits", rateH.get)
+			r.Put("/applications/{id}/rate-limits", rateH.save)
 
 			r.Get("/system-config", sysCfgH.get)
 			// PUT 而不是 PATCH：整份系统配置的全量替换，与

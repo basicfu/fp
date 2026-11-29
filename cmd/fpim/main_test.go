@@ -72,7 +72,7 @@ func (a staticApps) Fetch(_ context.Context, app string) (model.AppConfig, error
 func guestApps() staticApps {
 	return staticApps{"a1": {
 		AppID: "a1", ConnPolicy: model.PolicyReplace, ConnLimit: 3,
-		AllowGuest: true, GuestIPRate: 100,
+		AllowGuest: true,
 	}}
 }
 
@@ -297,7 +297,7 @@ func readFrame(t *testing.T, c *websocket.Conn) (model.Frame, error) {
 func appsWithBizAuth(verifyURL string) staticApps {
 	return staticApps{"a1": {
 		AppID: "a1", ConnPolicy: model.PolicyReplace, ConnLimit: 5,
-		AllowGuest: true, GuestIPRate: 100,
+		AllowGuest: true,
 		BizAuth: &model.BizAuth{
 			VerifyURL: verifyURL,
 			Timeout:   model.Duration(2 * time.Second),

@@ -10,6 +10,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { api } from '@/lib/api'
+import { isVersionConflict, CONFLICT_MESSAGE } from '@/lib/rateLimit'
 import { useResource, errorMessage } from '@/lib/useResource'
 import { useConfigTypes } from '@/lib/useConfigTypes'
 import { useYamlEditor, validateYAML } from '@/lib/useYamlEditor'
@@ -58,12 +59,14 @@ export default function ConfigCenter() {
         type: partition,
         push,
         value: draft,
+        // 乐观锁：限频规则页和本页改同一份数据，带上读到的 seq 才能发现被别处改过。
+        seq: snapshot.data?.seq ?? 0,
       })
       toast.success(push ? `已推送，当前版本 seq=${res.seq}` : `已落库，seq=${res.seq}，实例重启后生效`)
       snapshot.reload()
       types.reload()
     } catch (e) {
-      toast.error(errorMessage(e))
+      toast.error(isVersionConflict(e) ? CONFLICT_MESSAGE : errorMessage(e))
     } finally {
       setSaving(false)
     }
@@ -108,7 +111,7 @@ export default function ConfigCenter() {
     try {
       // 新分区落一个空值的版本——这样它立刻在数据库里真实存在（能被
       // /config/types 列出来），不是只活在前端这一次会话里的临时状态。
-      await api.put<SaveConfigResponse>(`/applications/${id}/config`, { type: t, push: false, value: '' })
+      await api.put<SaveConfigResponse>(`/applications/${id}/config`, { type: t, push: false, value: '', seq: 0 })
       toast.success(`已创建分区「${t}」`)
       setAddingType(false)
       setPartition(t)

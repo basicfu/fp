@@ -87,7 +87,6 @@ func TestIMConfigValidate(t *testing.T) {
 			c.ConnPolicy = domain.IMConnPolicyLimit
 			c.ConnLimit = 0
 		}},
-		{"允许访客但限流为零", func(c *domain.IMConfig) { c.AllowGuest = true; c.GuestIPRate = 0 }},
 		{"biz_auth 缺地址", func(c *domain.IMConfig) {
 			c.BizAuth = &domain.IMBizAuth{TimeoutMs: 2000, CacheSize: 10}
 		}},

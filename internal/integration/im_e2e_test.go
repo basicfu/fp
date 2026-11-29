@@ -136,7 +136,7 @@ func startNode(t *testing.T, rdb *redis.Client, id string, apps auth.AppConfigSo
 
 	wsLis := listenAddr(t, "127.0.0.1:0")
 	httpSrv := &http.Server{Handler: wsapi.New(wsapi.Deps{
-		Hub: h, Conns: conns, Live: live, Auth: authn, Apps: apps, Guests: wsapi.NewGuestLimiter(),
+		Hub: h, Conns: conns, Live: live, Auth: authn, Apps: apps,
 		Cfg: wsapi.Config{AuthTimeout: 2 * time.Second, IdleTimeout: 30 * time.Second, SendQueue: 64},
 	})}
 	go httpSrv.Serve(wsLis)
@@ -184,7 +184,7 @@ func writeApps(t *testing.T, policy string) imApps {
 	t.Helper()
 	return imApps{"a1": {
 		AppID: "a1", ConnPolicy: model.Policy(policy), ConnLimit: 3,
-		AllowGuest: true, GuestIPRate: 20,
+		AllowGuest: true,
 	}}
 }
 

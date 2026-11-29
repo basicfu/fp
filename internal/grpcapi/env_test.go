@@ -107,7 +107,7 @@ func newGRPCEnv(t *testing.T) *grpcEnv {
 	logs := service.NewLoginLogService(pool)
 
 	// 显式关闭发码频率限制：多个用例需要对同一个手机号连发验证码。
-	codes := service.NewLoginCodeService(rdb, service.WithLoginCodeRateRules())
+	codes := service.NewLoginCodeService(rdb)
 	sms := &testsupport.FakeLoginSMS{}
 
 	reg := connector.NewRegistry()

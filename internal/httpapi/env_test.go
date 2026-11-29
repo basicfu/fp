@@ -7,10 +7,12 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/basicfu/fp/internal/connector"
 	"github.com/basicfu/fp/internal/httpapi"
 	"github.com/basicfu/fp/internal/objstore"
+	"github.com/basicfu/fp/internal/ratelimit"
 	"github.com/basicfu/fp/internal/service"
 	"github.com/basicfu/fp/internal/store"
 	"github.com/basicfu/fp/internal/testsupport"
@@ -52,6 +54,8 @@ func newAdminEnv(t *testing.T) (http.Handler, string, httpapi.Deps) {
 		Authz:         authz,
 		AccessKeys:    service.NewAccessKeyService(pool, nil),
 	}
+
+	deps.RateLimits = service.NewRateLimitAdmin(deps.Apps, configs, ratelimit.NewGuard(rdb, ratelimit.WithCallTimeout(10*time.Second)))
 
 	ctx := context.Background()
 	if err := deps.Admin.EnsureBootstrap(ctx, "admin", "secret123456"); err != nil {

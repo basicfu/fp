@@ -386,7 +386,7 @@ func TestPutIMConfigValidatesBeforeSaving(t *testing.T) {
 	appID := createAppID(t, h, token)
 
 	body := `{"enabled":true,"connPolicy":"replace","connLimit":5,"allowGuest":false,` +
-		`"guestIpRate":20,"bizAuth":{"verifyUrl":"","timeoutMs":2000,"cacheSize":10}}`
+		`"bizAuth":{"verifyUrl":"","timeoutMs":2000,"cacheSize":10}}`
 	rec := do(t, h, token, http.MethodPut, "/admin/api/applications/"+appID+"/im", body)
 	if rec.Code != 400 {
 		t.Fatalf("缺 verifyUrl 必须 400，got %d：%s", rec.Code, rec.Body.String())
@@ -412,13 +412,13 @@ func TestPutIMConfigRoundTrip(t *testing.T) {
 	appID := createAppID(t, h, token)
 
 	body := `{"enabled":true,"connPolicy":"limit","connLimit":3,"allowGuest":true,` +
-		`"guestIpRate":30,"bizAuth":{"verifyUrl":"https://biz/v","timeoutMs":1500,"cacheSize":100}}`
+		`"bizAuth":{"verifyUrl":"https://biz/v","timeoutMs":1500,"cacheSize":100}}`
 	rec := do(t, h, token, http.MethodPut, "/admin/api/applications/"+appID+"/im", body)
 	if rec.Code != 200 {
 		t.Fatalf("保存失败：%d %s", rec.Code, rec.Body.String())
 	}
 	for _, want := range []string{`"enabled":true`, `"connPolicy":"limit"`, `"connLimit":3`,
-		`"guestIpRate":30`, `"verifyUrl":"https://biz/v"`} {
+		`"verifyUrl":"https://biz/v"`} {
 		if !strings.Contains(rec.Body.String(), want) {
 			t.Errorf("响应里缺 %s：%s", want, rec.Body.String())
 		}
@@ -426,7 +426,7 @@ func TestPutIMConfigRoundTrip(t *testing.T) {
 
 	// 整组置空。
 	rec = do(t, h, token, http.MethodPut, "/admin/api/applications/"+appID+"/im",
-		`{"enabled":true,"connPolicy":"replace","connLimit":5,"allowGuest":false,"guestIpRate":20,"bizAuth":null}`)
+		`{"enabled":true,"connPolicy":"replace","connLimit":5,"allowGuest":false,"bizAuth":null}`)
 	if rec.Code != 200 {
 		t.Fatalf("清空 bizAuth 失败：%d %s", rec.Code, rec.Body.String())
 	}

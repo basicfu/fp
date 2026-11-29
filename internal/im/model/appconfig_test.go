@@ -7,7 +7,7 @@ import (
 )
 
 func TestAppConfigValidate(t *testing.T) {
-	base := AppConfig{AppID: "a1", ConnPolicy: PolicyReplace, ConnLimit: 5, GuestIPRate: 20}
+	base := AppConfig{AppID: "a1", ConnPolicy: PolicyReplace, ConnLimit: 5}
 	if err := base.Validate(); err != nil {
 		t.Fatalf("合法配置被拒：%v", err)
 	}
@@ -34,15 +34,8 @@ func TestAppConfigValidate(t *testing.T) {
 	}
 	ok := base
 	ok.AllowGuest = true
-	ok.GuestIPRate = 20
 	if err := ok.Validate(); err != nil {
-		t.Fatalf("允许访客且 guest_ip_rate 合法时不应报错：%v", err)
-	}
-	bad = base
-	bad.AllowGuest = true
-	bad.GuestIPRate = 0
-	if bad.Validate() == nil {
-		t.Fatal("允许访客时 guest_ip_rate 必须 >= 1")
+		t.Fatalf("允许访客不应报错：%v", err)
 	}
 }
 
@@ -67,7 +60,7 @@ func TestDurationJSONRoundTrip(t *testing.T) {
 }
 
 func TestAppConfigValidateBizAuth(t *testing.T) {
-	base := AppConfig{AppID: "a1", ConnPolicy: PolicyReplace, ConnLimit: 5, GuestIPRate: 20}
+	base := AppConfig{AppID: "a1", ConnPolicy: PolicyReplace, ConnLimit: 5}
 
 	ok := base
 	ok.BizAuth = &BizAuth{VerifyURL: "https://x/verify", Timeout: Duration(2 * time.Second), CacheSize: 10}

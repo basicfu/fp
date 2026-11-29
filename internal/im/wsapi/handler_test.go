@@ -3,6 +3,7 @@ package wsapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/basicfu/fp/internal/im/hub/hubtest"
 	"github.com/basicfu/fp/internal/im/model"
 	"github.com/basicfu/fp/internal/im/registry"
+	"github.com/basicfu/fp/internal/ratelimit"
 	fpimv1 "github.com/basicfu/fp/sdk/gen/fpim/v1"
 	"github.com/coder/websocket"
 )
@@ -110,6 +112,11 @@ func TestNewFillsConfigDefaults(t *testing.T) {
 
 func newEnv(t *testing.T, cfg Config) *env {
 	t.Helper()
+	return newEnvWith(t, cfg, func(*Deps) {})
+}
+
+func newEnvWith(t *testing.T, cfg Config, mod func(*Deps)) *env {
+	t.Helper()
 	h, _, _, _, apps := hubtest.NewHub()
 	stream := &hubtest.Stream{}
 	h.AddStream(context.Background(), "a1", stream)
@@ -130,8 +137,9 @@ func newEnv(t *testing.T, cfg Config) *env {
 			"down":         auth.ErrUnavailable,
 		},
 	}
-	handler := New(Deps{Hub: h, Conns: hs, Live: fakeLiveness{}, Auth: fa, Apps: apps, Guests: NewGuestLimiter(), Cfg: cfg})
-	srv := httptest.NewServer(handler)
+	deps := Deps{Hub: h, Conns: hs, Live: fakeLiveness{}, Auth: fa, Apps: apps, Cfg: cfg}
+	mod(&deps)
+	srv := httptest.NewServer(New(deps))
 	t.Cleanup(srv.Close)
 	return &env{srv: srv, h: h, stream: stream, hs: hs, apps: apps, auth: fa}
 }
@@ -316,7 +324,7 @@ func TestBadTokenCloses4001AndGuestRules(t *testing.T) {
 	expectReject(t, c, model.CodeAuthFailed, model.CloseAuthFailed)
 	c.CloseNow()
 
-	e.apps["a1"] = model.AppConfig{AppID: "a1", ConnPolicy: model.PolicyReplace, AllowGuest: true, GuestIPRate: 20}
+	e.apps["a1"] = model.AppConfig{AppID: "a1", ConnPolicy: model.PolicyReplace, AllowGuest: true}
 	c = e.dial(t)
 	defer c.CloseNow()
 	send(t, c, map[string]any{"t": model.FrameAuth, "app": "a1", "guest": "6f1c3c2e-4b1a-4d2e-9f0e-7a8b9c0d1e2f"})
@@ -332,7 +340,7 @@ func TestBadTokenCloses4001AndGuestRules(t *testing.T) {
 // 就能冒充别人（这条约束本身在 model.ParseSubject 的注释里也提到过）。
 func TestGuestNonUUIDCloses4001(t *testing.T) {
 	e := newEnv(t, Config{})
-	e.apps["a1"] = model.AppConfig{AppID: "a1", ConnPolicy: model.PolicyReplace, AllowGuest: true, GuestIPRate: 20}
+	e.apps["a1"] = model.AppConfig{AppID: "a1", ConnPolicy: model.PolicyReplace, AllowGuest: true}
 	c := e.dial(t)
 	defer c.CloseNow()
 	send(t, c, map[string]any{"t": model.FrameAuth, "app": "a1", "guest": "not-a-uuid"})
@@ -503,18 +511,56 @@ func TestBadFirstFrameSendsBadRequest(t *testing.T) {
 	}
 }
 
-func TestGuestRateLimited(t *testing.T) {
-	e := newEnv(t, Config{})
-	// GuestIPRate=0 让第一个新访客就超额，见 GuestLimiter.Allow。
+// 连接限频在读认证帧之前：token 与访客都算，超限连帧都不等，故障一律拒绝。
+func TestConnectLimit(t *testing.T) {
+	for name, c := range map[string]struct {
+		b     *ratelimit.Blocked
+		err   error
+		code  string
+		close int
+	}{
+		"超限":       {&ratelimit.Blocked{Msg: "连接过于频繁，请稍后再试"}, nil, model.CodeRateLimited, model.CloseAuthFailed},
+		"Redis 故障": {nil, errors.New("down"), model.CodeAuthUnavailable, model.CloseUnavailable},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var ips []string
+			e := newEnvWith(t, Config{}, func(d *Deps) {
+				d.ConnectLimit = func(_ context.Context, ip string) (*ratelimit.Blocked, error) {
+					ips = append(ips, ip)
+					return c.b, c.err
+				}
+			})
+			conn := e.dial(t)
+			defer conn.CloseNow()
+			expectReject(t, conn, c.code, c.close)
+			if len(ips) != 1 || ips[0] != "127.0.0.1" {
+				t.Fatalf("计数的 IP = %v", ips)
+			}
+		})
+	}
+}
+
+// 放行后 token 与访客都照常走完握手，各计一次。
+func TestConnectLimitCountsTokenAndGuest(t *testing.T) {
+	n := 0
+	e := newEnvWith(t, Config{}, func(d *Deps) {
+		d.ConnectLimit = func(context.Context, string) (*ratelimit.Blocked, error) { n++; return nil, nil }
+	})
 	e.apps["a1"] = model.AppConfig{AppID: "a1", ConnPolicy: model.PolicyReplace, AllowGuest: true}
-	c := e.dial(t)
-	defer c.CloseNow()
-	send(t, c, map[string]any{"t": model.FrameAuth, "app": "a1", "guest": "6f1c3c2e-4b1a-4d2e-9f0e-7a8b9c0d1e2f"})
-	expectReject(t, c, model.CodeRateLimited, model.CloseAuthFailed)
+	for _, cred := range []map[string]any{{"token": "tok-1"}, {"guest": "6f1c3c2e-4b1a-4d2e-9f0e-7a8b9c0d1e2f"}} {
+		c := e.dial(t)
+		defer c.CloseNow()
+		cred["t"], cred["app"] = model.FrameAuth, "a1"
+		send(t, c, cred)
+		expectSuccess(t, c)
+	}
+	if n != 2 {
+		t.Fatalf("计了 %d 次", n)
+	}
 }
 
 // TestHandshakePassesClientIP 钉住 client 地址透传给认证器：业务方回调靠它
-// 做按 IP 的风控，来源必须与访客限流用的是同一个 clientIP。
+// 做按 IP 的风控，来源必须与连接限频用的是同一个 clientIP。
 func TestHandshakePassesClientIP(t *testing.T) {
 	e := newEnv(t, Config{})
 	c := e.dial(t)

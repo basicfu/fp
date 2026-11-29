@@ -37,7 +37,6 @@ func enableIMFor(t *testing.T, e *phase2Env, id uuid.UUID) {
 	cfg := domain.DefaultIMConfig()
 	cfg.Enabled = true
 	cfg.AllowGuest = true
-	cfg.GuestIPRate = 25
 	if _, err := e.apps.SetIMConfig(context.Background(), id, cfg); err != nil {
 		t.Fatalf("SetIMConfig: %v", err)
 	}
@@ -121,7 +120,7 @@ func TestIMGatewayConfigAndCredential(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetAppIMConfig: %v", err)
 	}
-	if !cfg.AllowGuest || cfg.GuestIPRate != 25 || cfg.ConnPolicy != domain.IMConnPolicyReplace {
+	if !cfg.AllowGuest || cfg.ConnPolicy != domain.IMConnPolicyReplace {
 		t.Fatalf("配置没传对：%+v", cfg)
 	}
 	if _, err := im.IMGateway().VerifyAppCredential(ctx, e.appID, e.appSecret); err != nil {

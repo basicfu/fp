@@ -654,12 +654,11 @@ func TestSetIMConfigRoundTrip(t *testing.T) {
 	}
 
 	want := domain.IMConfig{
-		Enabled:     true,
-		ConnPolicy:  domain.IMConnPolicyLimit,
-		ConnLimit:   3,
-		AllowGuest:  true,
-		GuestIPRate: 30,
-		BizAuth:     &domain.IMBizAuth{VerifyURL: "https://biz/v", TimeoutMs: 1500, CacheSize: 100},
+		Enabled:    true,
+		ConnPolicy: domain.IMConnPolicyLimit,
+		ConnLimit:  3,
+		AllowGuest: true,
+		BizAuth:    &domain.IMBizAuth{VerifyURL: "https://biz/v", TimeoutMs: 1500, CacheSize: 100},
 	}
 	got, err := svc.SetIMConfig(ctx, app.ID, want)
 	if err != nil {

@@ -12,7 +12,6 @@ export const disabledIMConfig: IMConfig = {
   connPolicy: 'replace',
   connLimit: 5,
   allowGuest: false,
-  guestIpRate: 20,
   bizAuth: null,
 }
 

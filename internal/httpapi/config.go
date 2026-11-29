@@ -30,6 +30,8 @@ type saveConfigRequest struct {
 	Value string `json:"value"`
 	// Push 为 true 立即推送；为 false 就是「仅落库，实例重启后生效」。
 	Push bool `json:"push"`
+	// Seq 是编辑时读到的版本号，带上则做乐观锁；老控制台页面不带，照旧后写覆盖。
+	Seq *int64 `json:"seq"`
 }
 
 type rollbackConfigRequest struct {
@@ -71,7 +73,12 @@ func (h *configHandler) save(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	seq, err := h.svc.Save(r.Context(), appID, req.Type, req.Value, req.Push)
+	var seq int64
+	if req.Seq != nil {
+		seq, err = h.svc.SaveIf(r.Context(), appID, req.Type, req.Value, req.Push, *req.Seq)
+	} else {
+		seq, err = h.svc.Save(r.Context(), appID, req.Type, req.Value, req.Push)
+	}
 	if err != nil {
 		writeError(w, err)
 		return

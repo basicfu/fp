@@ -32,22 +32,22 @@ type oauthEnv struct {
 // newOAuthEnv 只启用 wechat_web，不启用 sms_code：绑手机发码靠的是放宽后的 SendLoginCode。
 func newOAuthEnv(t *testing.T, extra map[string]any) *oauthEnv {
 	t.Helper()
-	return newOAuthEnvWith(t, extra, service.WithLoginCodeRateRules())
+	return newOAuthEnvStore(t, nil, extra)
 }
 
-// newOAuthEnvWith 同 newOAuthEnv，发码频率规则由调用方定：不传 codeOpts 即默认限流。
-func newOAuthEnvWith(t *testing.T, extra map[string]any, codeOpts ...service.LoginCodeOption) *oauthEnv {
+// newOAuthEnvWith 同 newOAuthEnv，另接上真实的限频规则。
+func newOAuthEnvWith(t *testing.T, extra map[string]any) *oauthEnv {
 	t.Helper()
-	return newOAuthEnvStore(t, nil, extra, codeOpts...)
+	return newOAuthEnvStore(t, nil, extra, withLimits)
 }
 
 // newOAuthEnvWithObjects 同 newOAuthEnv，另配内存对象存储：微信头像会在后台补到空头像的用户上。
 func newOAuthEnvWithObjects(t *testing.T) *oauthEnv {
 	t.Helper()
-	return newOAuthEnvStore(t, objstore.NewMemory(), nil, service.WithLoginCodeRateRules())
+	return newOAuthEnvStore(t, objstore.NewMemory(), nil)
 }
 
-func newOAuthEnvStore(t *testing.T, objects *objstore.Memory, extra map[string]any, codeOpts ...service.LoginCodeOption) *oauthEnv {
+func newOAuthEnvStore(t *testing.T, objects *objstore.Memory, extra map[string]any, opts ...envOpt) *oauthEnv {
 	t.Helper()
 	pool := testsupport.NewTestDB(t)
 	rdb := testsupport.NewTestRedis(t)
@@ -58,7 +58,7 @@ func newOAuthEnvStore(t *testing.T, objects *objstore.Memory, extra map[string]a
 		userOpts = append(userOpts, service.WithObjectStore(objects))
 	}
 	users := service.NewUserService(pool, userOpts...)
-	codes := service.NewLoginCodeService(rdb, codeOpts...)
+	codes := service.NewLoginCodeService(rdb)
 	reg := connector.NewRegistry()
 	for _, c := range []connector.Connector{
 		connector.NewSMSCode(codes),
@@ -90,7 +90,7 @@ func newOAuthEnvStore(t *testing.T, objects *objstore.Memory, extra map[string]a
 	sessions := service.NewSessionService(store.NewSessionStore(rdb), store.NewRevokePublisher(rdb), store.NewEpochStore(rdb))
 	auth := service.NewAuthService(service.AuthDeps{
 		Apps: apps, Users: users, Sessions: sessions, Logs: service.NewLoginLogService(pool), Registry: reg,
-		Codes: codes, Notifier: sms, OAuth: service.NewOAuthStore(rdb), PublicURL: "https://fp.example.com",
+		Codes: codes, Notifier: sms, Limits: testLimits(pool, rdb, apps, opts), OAuth: service.NewOAuthStore(rdb), PublicURL: "https://fp.example.com",
 		// 假微信的头像地址在 httptest 上。
 		Avatars: connector.NewAvatarFetcher("127.0.0.1"),
 	})

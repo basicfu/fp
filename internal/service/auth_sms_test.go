@@ -5,7 +5,6 @@ import (
 	"errors"
 	"regexp"
 	"testing"
-	"time"
 
 	"github.com/basicfu/fp/internal/connector"
 	"github.com/basicfu/fp/internal/domain"
@@ -166,7 +165,7 @@ func TestSendLoginCodeRequiresEnabledConnector(t *testing.T) {
 }
 
 func TestSendLoginCodeRejectsMalformedPhone(t *testing.T) {
-	e := newAuthEnv(t, service.WithLoginCodeRateRules(service.DefaultLoginCodeRateRules()...))
+	e := newAuthEnv(t, withLimits)
 	ctx := context.Background()
 
 	// 连发两次：格式校验若排在限流之后，第二次得到的会是 ErrRateLimited，畸形串还会在 Redis 里占出键来。
@@ -183,7 +182,7 @@ func TestSendLoginCodeRejectsMalformedPhone(t *testing.T) {
 // 应用停用、登录方式没启用都得先于限流判断：被拒绝的请求不占发码额度，
 // 也不会因为额度用完而换成另一种报错。
 func TestSendLoginCodeChecksAppAndConnectorBeforeRateLimit(t *testing.T) {
-	e := newAuthEnv(t, service.WithLoginCodeRateRules(service.DefaultLoginCodeRateRules()...))
+	e := newAuthEnv(t, withLimits)
 	ctx := context.Background()
 
 	if err := e.apps.SetConnector(ctx, e.app.ID, connector.TypeSMSCode, false, nil); err != nil {
@@ -278,7 +277,7 @@ func TestSendLoginCodeAsksNotifyCenterForTheLoginTemplate(t *testing.T) {
 // 这是个用户侧的死锁：如果被限流的重发顶掉了旧码，而新码又因限流发不出去，
 // 用户手上的码作废了、补发没到，整个窗口内都登录不了。
 func TestRateLimitedResendDoesNotInvalidateDeliveredCode(t *testing.T) {
-	e := newAuthEnv(t, service.WithLoginCodeRateRules(service.LoginCodeRateRule{Name: "30s", Window: 30 * time.Second, Limit: 1}))
+	e := newAuthEnv(t, withLimits)
 	ctx := context.Background()
 
 	if err := e.auth.SendLoginCode(ctx, e.app.AppID, "13800138000"); err != nil {
@@ -307,7 +306,7 @@ func TestRateLimitedResendDoesNotInvalidateDeliveredCode(t *testing.T) {
 
 func TestSendLoginCodeIsRateLimitedPerPhone(t *testing.T) {
 	// 不传规则选项走默认：30 秒 1 条。
-	e := newAuthEnv(t, service.WithLoginCodeRateRules(service.DefaultLoginCodeRateRules()...))
+	e := newAuthEnv(t, withLimits)
 	ctx := context.Background()
 
 	if err := e.auth.SendLoginCode(ctx, e.app.AppID, "13800138000"); err != nil {

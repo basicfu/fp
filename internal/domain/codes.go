@@ -193,6 +193,8 @@ const (
 	// （保持"每个对外错误都有码"），但详细信息只进服务端日志、不进
 	// Detail——那些消息可能带连接串、SQL、表名。
 	CodeInternal = "INTERNAL"
+	// CodeServiceUnavailable：依赖（限频用的 Redis 等）不可用而拒绝，稍后重试即可。
+	CodeServiceUnavailable = "SERVICE_UNAVAILABLE"
 )
 
 // codeSentinels 是码到哨兵的注册表。
@@ -295,7 +297,8 @@ var codeSentinels = map[string]error{
 	CodeWechatUpstreamFailed: ErrInternal,
 	CodePublicURLMissing:     ErrInternal,
 
-	CodeInternal: ErrInternal,
+	CodeInternal:           ErrInternal,
+	CodeServiceUnavailable: ErrInternal,
 }
 
 // SentinelFor 返回某个码登记的哨兵。未登记时第二个返回值为 false。

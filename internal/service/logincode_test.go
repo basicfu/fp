@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -14,10 +13,9 @@ import (
 	"github.com/basicfu/fp/internal/testsupport"
 )
 
-// 不限流的验证码服务：这些用例对同一个手机号反复发码，默认限制会把它们卡死。
 func newCodes(t *testing.T) *service.LoginCodeService {
 	t.Helper()
-	return service.NewLoginCodeService(testsupport.NewTestRedis(t), service.WithLoginCodeRateRules())
+	return service.NewLoginCodeService(testsupport.NewTestRedis(t))
 }
 
 func TestLoginCodeIssueAndVerify(t *testing.T) {
@@ -193,7 +191,7 @@ func TestLoginCodeConcurrentIssueYieldsOneCode(t *testing.T) {
 // 状态。测试没法等 5 分钟真实过期，直接删掉 code 键来复现这个状态。
 func TestLoginCodeReissueResetsAttemptCounterOnlyWhenGeneratingNewCode(t *testing.T) {
 	rdb := testsupport.NewTestRedis(t)
-	svc := service.NewLoginCodeService(rdb, service.WithLoginCodeRateRules())
+	svc := service.NewLoginCodeService(rdb)
 	ctx := context.Background()
 
 	if _, err := svc.Issue(ctx, "13800138000"); err != nil {
@@ -278,7 +276,7 @@ func TestLoginCodeIssueAfterAttemptsExhaustedIssuesUsableCode(t *testing.T) {
 // 不续码的话，用户在第 4 分钟重发，收到的是一个再过一分钟就失效的码。
 func TestLoginCodeTTLs(t *testing.T) {
 	rdb := testsupport.NewTestRedis(t)
-	svc := service.NewLoginCodeService(rdb, service.WithLoginCodeRateRules())
+	svc := service.NewLoginCodeService(rdb)
 	ctx := context.Background()
 	const codeKey, tryKey = "fp:code:login:13800138000", "fp:code:try:login:13800138000"
 	atLeast := 4*time.Minute + 50*time.Second
@@ -322,66 +320,3 @@ func TestLoginCodeTTLs(t *testing.T) {
 }
 
 // 文档（docs/notify.md 第 6 节）和 SDK 注释里写的就是这三条，改数值要连文档一起改。
-func TestDefaultLoginCodeRateRules(t *testing.T) {
-	want := []service.LoginCodeRateRule{
-		{Name: "30s", Window: 30 * time.Second, Limit: 1},
-		{Name: "1h", Window: time.Hour, Limit: 5},
-		{Name: "1d", Window: 24 * time.Hour, Limit: 10},
-	}
-	if got := service.DefaultLoginCodeRateRules(); !reflect.DeepEqual(got, want) {
-		t.Fatalf("默认发码规则 = %+v, want %+v", got, want)
-	}
-}
-
-func TestLoginCodeAllowSendDefaultRules(t *testing.T) {
-	svc := service.NewLoginCodeService(testsupport.NewTestRedis(t))
-	ctx := context.Background()
-
-	if err := svc.AllowSend(ctx, "13800138000"); err != nil {
-		t.Fatalf("首次: %v", err)
-	}
-	err := svc.AllowSend(ctx, "13800138000")
-	if !errors.Is(err, domain.ErrRateLimited) {
-		t.Fatalf("30 秒内二次 err = %v, want ErrRateLimited", err)
-	}
-	var de *domain.Error
-	if !errors.As(err, &de) || de.Code != domain.CodeRateLimited {
-		t.Fatalf("错误码 = %v, want %s", err, domain.CodeRateLimited)
-	}
-	if ms, _ := de.Detail["retryAfterMs"].(int64); ms <= 0 || ms > 30_000 {
-		t.Fatalf("retryAfterMs = %v, want (0, 30000]", de.Detail["retryAfterMs"])
-	}
-
-	// 限制按手机号计，换个号码不受影响。
-	if err := svc.AllowSend(ctx, "13900139000"); err != nil {
-		t.Fatalf("别的号码不该被限: %v", err)
-	}
-}
-
-// 较长窗口的规则同样生效，且各条规则独立计数。
-func TestLoginCodeAllowSendEnforcesEachRule(t *testing.T) {
-	svc := service.NewLoginCodeService(testsupport.NewTestRedis(t), service.WithLoginCodeRateRules(
-		service.LoginCodeRateRule{Name: "short", Window: time.Minute, Limit: 10},
-		service.LoginCodeRateRule{Name: "long", Window: time.Hour, Limit: 2},
-	))
-	ctx := context.Background()
-
-	for i := 0; i < 2; i++ {
-		if err := svc.AllowSend(ctx, "13800138000"); err != nil {
-			t.Fatalf("第 %d 次: %v", i+1, err)
-		}
-	}
-	if err := svc.AllowSend(ctx, "13800138000"); !errors.Is(err, domain.ErrRateLimited) {
-		t.Fatalf("超出长窗口上限 err = %v, want ErrRateLimited", err)
-	}
-}
-
-// 显式传空规则才是关闭限制；不传选项必须套用默认规则（安全默认）。
-func TestLoginCodeAllowSendNoRulesMeansUnlimited(t *testing.T) {
-	svc := newCodes(t)
-	for i := 0; i < 20; i++ {
-		if err := svc.AllowSend(context.Background(), "13800138000"); err != nil {
-			t.Fatalf("第 %d 次: %v", i+1, err)
-		}
-	}
-}

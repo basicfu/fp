@@ -47,11 +47,18 @@ type AppIMConfig struct {
 	AppID      string
 	AllowGuest bool
 	// ConnPolicy 取值 replace / reject / limit。
-	ConnPolicy  string
-	ConnLimit   int32
-	GuestIPRate int32
+	ConnPolicy string
+	ConnLimit  int32
+	// ConnectIPLimits 是 IM 连接（按 IP）的限频档位，空表示用网关的默认值。
+	ConnectIPLimits []RateTier
 	// BizAuth 为 nil 表示这个应用不支持业务方令牌。
 	BizAuth *AppIMBizAuth
+}
+
+// RateTier 是一档限频：Window（正整数 + s/m/h/d）内最多 Limit 次。
+type RateTier struct {
+	Window string
+	Limit  int64
 }
 
 // AppIMBizAuth 是业务方自有认证的回调配置。
@@ -71,11 +78,13 @@ func (g *IMGateway) GetAppIMConfig(ctx context.Context, appID string) (*AppIMCon
 		return nil, translateIM(err)
 	}
 	cfg := &AppIMConfig{
-		AppID:       cmp.Or(resp.GetAppId(), appID),
-		AllowGuest:  resp.GetAllowGuest(),
-		ConnPolicy:  resp.GetConnPolicy(),
-		ConnLimit:   resp.GetConnLimit(),
-		GuestIPRate: resp.GetGuestIpRate(),
+		AppID:      cmp.Or(resp.GetAppId(), appID),
+		AllowGuest: resp.GetAllowGuest(),
+		ConnPolicy: resp.GetConnPolicy(),
+		ConnLimit:  resp.GetConnLimit(),
+	}
+	for _, t := range resp.GetConnectIpLimits() {
+		cfg.ConnectIPLimits = append(cfg.ConnectIPLimits, RateTier{Window: t.GetWindow(), Limit: t.GetLimit()})
 	}
 	if b := resp.GetBizAuth(); b != nil {
 		cfg.BizAuth = &AppIMBizAuth{

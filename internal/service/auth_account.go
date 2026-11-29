@@ -9,6 +9,7 @@ import (
 
 	"github.com/basicfu/fp/internal/connector"
 	"github.com/basicfu/fp/internal/domain"
+	"github.com/basicfu/fp/internal/ratelimit"
 )
 
 // 业务方给已登录用户发码的渠道。
@@ -141,7 +142,15 @@ func (s *AuthService) SendVerifyCode(ctx context.Context, appID string, userID u
 			return err
 		}
 	}
-	if err := s.deps.Codes.AllowSend(ctx, to); err != nil {
+	items := sendItems(typ, to, ratelimit.IPFrom(ctx))
+	if strings.TrimSpace(target) != "" {
+		rebind := ratelimit.SMSRebindUser
+		if typ == domain.IdentityTypeEmail {
+			rebind = ratelimit.EmailRebindUser
+		}
+		items = append(items, userItem(rebind, userID))
+	}
+	if err := s.deps.Limits.admit(ctx, app.ID, items...); err != nil {
 		return err
 	}
 	code, err := s.deps.Codes.IssueAccount(ctx, userID, to)
@@ -160,22 +169,39 @@ func (s *AuthService) SendVerifyCode(ctx context.Context, appID string, userID u
 
 // VerifyCode 校验 SendVerifyCode 发出的码，成功即作废。
 func (s *AuthService) VerifyCode(ctx context.Context, appID string, userID uuid.UUID, channel, target, code string) error {
-	if _, _, err := s.accountUser(ctx, appID, userID); err != nil {
-		return err
-	}
-	_, to, err := s.verifyTarget(ctx, userID, channel, target)
+	app, _, err := s.accountUser(ctx, appID, userID)
 	if err != nil {
 		return err
 	}
-	return s.deps.Codes.VerifyAccount(ctx, userID, to, strings.TrimSpace(code))
+	typ, to, err := s.verifyTarget(ctx, userID, channel, target)
+	if err != nil {
+		return err
+	}
+	return s.verifyAccountCode(ctx, app, userID, typ, to, code)
+}
+
+// verifyAccountCode 是账号管理侧所有验码的同一段：先看这个 IP 还能不能验，再验，错了计一次。
+func (s *AuthService) verifyAccountCode(ctx context.Context, app *domain.Application, userID uuid.UUID, typ, to, code string) error {
+	ip := ratelimit.IPFrom(ctx)
+	item := ipItem(ratelimit.VerifyFailIP, ip)
+	if err := s.deps.Limits.admit(ctx, app.ID, item); err != nil {
+		return err
+	}
+	err := s.deps.Codes.VerifyAccount(ctx, userID, to, strings.TrimSpace(code))
+	if err != nil {
+		s.deps.Limits.fail(ctx, app.ID, err, item)
+		warnExhausted(err, typ, to, ip)
+	}
+	return err
 }
 
 // BindIdentity 校验发到新标识的码后，把用户的手机号 / 邮箱换成它。
 func (s *AuthService) BindIdentity(ctx context.Context, appID string, userID uuid.UUID, typ, subject, code string) (*UserProfile, error) {
-	if _, _, err := s.accountUser(ctx, appID, userID); err != nil {
+	app, _, err := s.accountUser(ctx, appID, userID)
+	if err != nil {
 		return nil, err
 	}
-	subject, err := normalizeBindSubject(typ, subject)
+	subject, err = normalizeBindSubject(typ, subject)
 	if err != nil {
 		return nil, err
 	}
@@ -183,7 +209,7 @@ func (s *AuthService) BindIdentity(ctx context.Context, appID string, userID uui
 	if err := s.ensureBindable(ctx, userID, typ, subject); err != nil {
 		return nil, err
 	}
-	if err := s.deps.Codes.VerifyAccount(ctx, userID, subject, strings.TrimSpace(code)); err != nil {
+	if err := s.verifyAccountCode(ctx, app, userID, typ, subject, code); err != nil {
 		return nil, err
 	}
 	if _, err := s.deps.Users.ReplaceIdentity(ctx, userID, typ, subject); err != nil {

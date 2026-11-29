@@ -42,6 +42,8 @@ type AccountService struct {
 	coolingOff time.Duration
 	// events 为 nil 时注销生效不写 account_deleted。
 	events *AppEvents
+	// limits 为 nil 时注销申请不限频。
+	limits *Limits
 }
 
 // NewAccountService 构造 AccountService。

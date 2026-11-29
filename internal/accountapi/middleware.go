@@ -13,6 +13,7 @@ import (
 
 	"github.com/basicfu/fp/internal/connector"
 	"github.com/basicfu/fp/internal/domain"
+	"github.com/basicfu/fp/internal/ratelimit"
 )
 
 type ctxKey int
@@ -75,7 +76,10 @@ func peerAddr(r *http.Request) (netip.Addr, bool) {
 // withClientIP 只在直连方是可信代理时才认 X-Forwarded-For,且只取最后一跳:前面的跳是客户端自己能写的。
 func (h *handler) withClientIP(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), keyIP, h.clientIP(r))))
+		ip := h.clientIP(r)
+		// 再放一份给 service 层：没有 IP 参数的入口（发码、验码、发起扫码）从 ctx 取。
+		ctx := ratelimit.WithIP(context.WithValue(r.Context(), keyIP, ip), ip)
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 

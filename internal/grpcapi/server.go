@@ -20,8 +20,10 @@ import (
 
 // Deps 是 gRPC 服务需要的全部依赖。
 type Deps struct {
-	Auth    *service.AuthService
-	Apps    *service.ApplicationService
+	Auth *service.AuthService
+	Apps *service.ApplicationService
+	// Limits 只用来给 fp-im 下发连接限频档位，可为 nil。
+	Limits  *service.Limits
 	Pub     *store.RevokePublisher
 	Authz   *service.AuthzService
 	Configs *service.ConfigService
@@ -161,7 +163,7 @@ func New(d Deps) *Server {
 		LoginCheck: d.LoginCheck,
 	}))
 	fpv1.RegisterConfigServiceServer(srv, newConfigServer(d.Configs, d.Apps))
-	fpv1.RegisterIMGatewayServiceServer(srv, newIMServer(d.Apps))
+	fpv1.RegisterIMGatewayServiceServer(srv, newIMServer(d.Apps, d.Limits))
 	if d.Notify != nil {
 		fpv1.RegisterNotifyServiceServer(srv, newNotifyServer(d.Notify, d.WechatMP, d.Apps))
 	}

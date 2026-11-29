@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/basicfu/fp/internal/domain"
+	"github.com/basicfu/fp/internal/ratelimit"
 )
 
 // DefaultDeletionCoolingOff 是没配 account_deletion.cooling_off_days 时的冷静期。
@@ -33,6 +34,11 @@ func WithAccountEvents(ev *AppEvents) AccountOption {
 	return func(s *AccountService) { s.events = ev }
 }
 
+// WithAccountLimits 给注销申请加限频。
+func WithAccountLimits(l *Limits) AccountOption {
+	return func(s *AccountService) { s.limits = l }
+}
+
 // RequestDeletion 替用户提交注销，返回预计永久删除的时间（unix 毫秒）。
 //
 // ACTIVE 进入冷静期；已在冷静期内时幂等，按原提交时间算，不重新计时。
@@ -41,9 +47,12 @@ func WithAccountEvents(ev *AppEvents) AccountOption {
 // 顺序与 SetStatus 同一条论证：状态先落库，再递增纪元，最后清扫会话。
 // 已在冷静期内的那一支同样重跑纪元与撤销——上一次可能停在"状态已改、会话未清"，
 // 业务方重试必须能自愈，否则账号在冷静期里一直挂着活会话。
-func (s *AccountService) RequestDeletion(ctx context.Context, userID uuid.UUID) (int64, error) {
+func (s *AccountService) RequestDeletion(ctx context.Context, appID string, userID uuid.UUID) (int64, error) {
 	u, err := s.users.GetByID(ctx, userID)
 	if err != nil {
+		return 0, err
+	}
+	if err := s.limits.admitByAppID(ctx, appID, userItem(ratelimit.AccountDeleteUser, userID)); err != nil {
 		return 0, err
 	}
 	switch u.Status {

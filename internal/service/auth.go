@@ -10,6 +10,7 @@ import (
 
 	"github.com/basicfu/fp/internal/connector"
 	"github.com/basicfu/fp/internal/domain"
+	"github.com/basicfu/fp/internal/ratelimit"
 )
 
 // VerifyCodeTemplate 是验证码短信使用的通知模板 code。
@@ -31,6 +32,8 @@ type AuthDeps struct {
 	Sessions *SessionService
 	Logs     *LoginLogService
 	Registry *connector.Registry
+	// Limits 是限频。nil 表示不限。
+	Limits *Limits
 	// Codes、Notifier 只有发码（SendLoginCode / SendVerifyCode）用得到；没有启用 sms_code 的部署（含大部分测试）可以不给。
 	Codes    *LoginCodeService
 	Notifier LoginCodeSender
@@ -104,7 +107,7 @@ func (s *AuthService) SendLoginCode(ctx context.Context, appID, phone string) er
 		return domain.Failf(domain.ErrInvalidArgument, domain.CodePhoneInvalid, "手机号格式不正确")
 	}
 
-	if err := s.deps.Codes.AllowSend(ctx, phone); err != nil {
+	if err := s.deps.Limits.admit(ctx, app.ID, sendItems(domain.IdentityTypePhone, phone, ratelimit.IPFrom(ctx))...); err != nil {
 		return err
 	}
 	code, err := s.deps.Codes.Issue(ctx, phone)
@@ -178,11 +181,18 @@ func (s *AuthService) Login(ctx context.Context, in LoginInput) (*LoginResult, e
 		return nil, err
 	}
 
+	// 从凭据里尽力还原登录标识：校验失败时没有 Result，没有它爆破攻击在审计日志里只是一串无主记录。
+	identityType, subject := conn.SubjectFrom(in.Credentials)
+	limits := loginLimits(in, identityType, subject)
+	// 先判断再验证：被挡的请求不消耗验证码的校验次数，也不计入失败（否则冷却会被无限续长）。
+	if err := s.deps.Limits.admit(ctx, app.ID, limits...); err != nil {
+		s.logFailure(ctx, app, in, identityType, subject, err)
+		return nil, err
+	}
 	result, err := conn.Authenticate(ctx, cfg, in.Credentials)
 	if err != nil {
-		// 校验失败时没有 Result，从凭据里尽力还原登录标识，
-		// 否则爆破攻击在审计日志里只是一串无主记录。
-		identityType, subject := conn.SubjectFrom(in.Credentials)
+		s.deps.Limits.fail(ctx, app.ID, err, limits...)
+		warnExhausted(err, identityType, subject, in.IP)
 		s.logFailure(ctx, app, in, identityType, subject, err)
 		return nil, err
 	}
@@ -192,7 +202,22 @@ func (s *AuthService) Login(ctx context.Context, in LoginInput) (*LoginResult, e
 		s.logFailure(ctx, app, in, result.IdentityType, result.Subject, err)
 		return nil, err
 	}
-	return s.completeLogin(ctx, app, in, result, user, identity, created, "")
+	res, err := s.completeLogin(ctx, app, in, result, user, identity, created, "")
+	if err == nil {
+		s.deps.Limits.reset(ctx, app.ID, limits...)
+	}
+	return res, err
+}
+
+// loginLimits 是密码 / 短信登录的失败类规则。验证失败（IP）与账号管理侧的验码共用一个计数器。
+func loginLimits(in LoginInput, identityType, subject string) []ratelimit.Item {
+	switch in.ConnectorType {
+	case connector.TypePassword:
+		return []ratelimit.Item{subjectItem(ratelimit.PwdFailAccount, identityType, subject), ipItem(ratelimit.VerifyFailIP, in.IP)}
+	case connector.TypeSMSCode:
+		return []ratelimit.Item{ipItem(ratelimit.VerifyFailIP, in.IP)}
+	}
+	return nil
 }
 
 // completeLogin 是凭据已经验过、用户已经确定之后的那一段：状态检查、注册来源、签发会话、审计。
@@ -538,7 +563,7 @@ func (s *AuthService) logFailure(ctx context.Context, app *domain.Application, i
 		Subject:       MaskSubject(identityType, subject),
 		Event:         domain.LoginEventLogin,
 		Success:       false,
-		Reason:        cause.Error(),
+		Reason:        auditReason(cause),
 		IP:            in.IP, UA: in.UA,
 	})
 }
@@ -551,7 +576,7 @@ func (s *AuthService) logFailureWithUser(ctx context.Context, app *domain.Applic
 		Subject:       MaskSubject(r.IdentityType, r.Subject),
 		Event:         domain.LoginEventLogin,
 		Success:       false,
-		Reason:        cause.Error(),
+		Reason:        auditReason(cause),
 		IP:            in.IP, UA: in.UA,
 	})
 }

@@ -162,7 +162,6 @@ test('IM 接入启用且配了业务方回调时，IM 列显示回调地址', as
       connPolicy: 'replace',
       connLimit: 5,
       allowGuest: false,
-      guestIpRate: 20,
       bizAuth: { verifyUrl: 'http://biz.example.com/verify', timeoutMs: 2000, cacheSize: 10000 },
     },
   }

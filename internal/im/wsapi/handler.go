@@ -17,6 +17,7 @@ import (
 	"github.com/basicfu/fp/internal/im/hub"
 	"github.com/basicfu/fp/internal/im/model"
 	"github.com/basicfu/fp/internal/im/registry"
+	"github.com/basicfu/fp/internal/ratelimit"
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
 )
@@ -39,13 +40,14 @@ type Config struct {
 }
 
 type Deps struct {
-	Hub    *hub.Hub
-	Conns  Handshaker
-	Live   Liveness
-	Auth   auth.Authenticator
-	Apps   auth.AppConfigSource
-	Guests *GuestLimiter
-	Cfg    Config
+	Hub   *hub.Hub
+	Conns Handshaker
+	Live  Liveness
+	Auth  auth.Authenticator
+	Apps  auth.AppConfigSource
+	// ConnectLimit 在读第一帧之前按 IP 判一次，token 与访客都算。nil 表示不限。
+	ConnectLimit func(ctx context.Context, ip string) (*ratelimit.Blocked, error)
+	Cfg          Config
 }
 
 type server struct{ Deps }
@@ -85,6 +87,21 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ws.SetReadLimit(s.Cfg.MaxFrame)
 	ctx := r.Context()
 
+	// 放在读认证帧之前：未认证的洪水尽早拒绝，不让它占住读协程和认证回调。
+	ip := clientIP(r)
+	if s.ConnectLimit != nil {
+		b, err := s.ConnectLimit(ctx, ip)
+		if err != nil {
+			slog.Error("wsapi: 连接限频不可用，拒绝握手", "err", err)
+			s.reject(ctx, ws, unavailable())
+			return
+		}
+		if b != nil {
+			s.reject(ctx, ws, fail(model.CloseAuthFailed, model.CodeRateLimited, b.Msg))
+			return
+		}
+	}
+
 	af, rawFrame, st := s.readAuthFrame(ctx, ws)
 	switch st {
 	case frameBroken:
@@ -113,7 +130,7 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// 握手帧里的 app 可以是应用 code；从这里起一律换成规范 app_id——连接表、路由、
 	// 撤销都按它做键，不归一的话 code 与 app_id 会变成两个互不相通的应用。
 	af.App = appCfg.AppID
-	id, rej := s.resolveIdentity(ctx, af, rawFrame, appCfg, clientIP(r))
+	id, rej := s.resolveIdentity(ctx, af, rawFrame, appCfg, ip)
 	if rej != nil {
 		s.reject(ctx, ws, rej)
 		return
@@ -287,9 +304,6 @@ func (s *server) resolveIdentity(ctx context.Context, af model.AuthFrame, raw []
 		}
 		if !model.IsUUIDv4(af.Guest) {
 			return auth.Identity{}, fail(model.CloseAuthFailed, model.CodeAuthFailed, "访客标识非法")
-		}
-		if !s.Guests.Allow(af.App, ip, af.Guest, cfg.GuestIPRate, time.Now()) {
-			return auth.Identity{}, fail(model.CloseAuthFailed, model.CodeRateLimited, "访客连接过于频繁")
 		}
 		return auth.Identity{Subject: model.Guest(af.Guest)}, nil
 	}

@@ -695,7 +695,7 @@ func TestDeletedTombstoneOverHTTP(t *testing.T) {
 
 	// 冷静期取 1 毫秒：提交后立刻就到期，不必去改库里的提交时间。
 	accounts := service.NewAccountService(deps.Users, deps.Sessions, noopEpochs{}, deps.Logs, service.WithDeletionCoolingOff(time.Millisecond))
-	if _, err := accounts.RequestDeletion(ctx, u.ID); err != nil {
+	if _, err := accounts.RequestDeletion(ctx, "", u.ID); err != nil {
 		t.Fatalf("RequestDeletion: %v", err)
 	}
 	time.Sleep(5 * time.Millisecond)

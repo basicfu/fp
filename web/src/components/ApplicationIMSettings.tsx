@@ -19,7 +19,6 @@ const schema = z
     connPolicy: z.enum(['replace', 'reject', 'limit']),
     connLimit: z.coerce.number().int(),
     allowGuest: z.boolean(),
-    guestIpRate: z.coerce.number().int(),
     bizAuthEnabled: z.boolean(),
     verifyUrl: z.string(),
     timeoutMs: z.coerce.number().int(),
@@ -31,9 +30,6 @@ const schema = z
     if (!v.enabled) return
     if (v.connPolicy === 'limit' && v.connLimit < 1) {
       ctx.addIssue({ code: 'custom', path: ['connLimit'], message: '策略为 limit 时并发上限必须 ≥ 1' })
-    }
-    if (v.allowGuest && v.guestIpRate < 1) {
-      ctx.addIssue({ code: 'custom', path: ['guestIpRate'], message: '允许访客时限流必须 ≥ 1' })
     }
     if (!v.bizAuthEnabled) return
     if (v.timeoutMs <= 0) {
@@ -54,7 +50,6 @@ export default function ApplicationIMSettings({ app, onSaved }: { app: Applicati
       connPolicy: app.im.connPolicy,
       connLimit: app.im.connLimit,
       allowGuest: app.im.allowGuest,
-      guestIpRate: app.im.guestIpRate,
       bizAuthEnabled: app.im.bizAuth !== null,
       verifyUrl: app.im.bizAuth?.verifyUrl ?? '',
       timeoutMs: app.im.bizAuth?.timeoutMs ?? 2000,
@@ -74,7 +69,6 @@ export default function ApplicationIMSettings({ app, onSaved }: { app: Applicati
         connPolicy: v.connPolicy,
         connLimit: v.connLimit,
         allowGuest: v.allowGuest,
-        guestIpRate: v.guestIpRate,
         // 整组置 null 而不是留一份空对象：null 是"不支持业务方令牌"的
         // 唯一表示，一路对应到库里的 SQL NULL。
         bizAuth: v.bizAuthEnabled
@@ -132,7 +126,7 @@ export default function ApplicationIMSettings({ app, onSaved }: { app: Applicati
               <div className="flex items-center justify-between gap-4">
                 <div className="flex items-center gap-1.5">
                   <Label htmlFor="im-allowGuest">允许访客</Label>
-                  <LabelHint>访客握手不带 token，只按 IP 限流。</LabelHint>
+                  <LabelHint>访客握手不带 token；限频见「限频规则」页。</LabelHint>
                 </div>
                 <Switch
                   id="im-allowGuest"
@@ -140,13 +134,6 @@ export default function ApplicationIMSettings({ app, onSaved }: { app: Applicati
                   onCheckedChange={(c) => setValue('allowGuest', c, { shouldDirty: true })}
                 />
               </div>
-
-              {allowGuest && (
-                <div className="space-y-2">
-                  <Label htmlFor="im-guestIpRate">访客限流（每 IP）</Label>
-                  <Input id="im-guestIpRate" type="number" {...register('guestIpRate')} />
-                </div>
-              )}
 
               <div className="flex items-center justify-between gap-4 border-t pt-4">
                 <div className="flex items-center gap-1.5">

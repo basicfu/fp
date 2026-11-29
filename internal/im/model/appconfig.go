@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"time"
+
+	"github.com/basicfu/fp/internal/ratelimit"
 )
 
 // Policy 是 app 级的连接策略。
@@ -59,12 +61,13 @@ type BizAuth struct {
 // fp-im 拿不到也不需要——验 client 的 token 用的是 IM 凭据（fpauth），
 // 核实业务 server 的凭据是转给 fp 做的（imgrpc）。
 type AppConfig struct {
-	AppID       string   `json:"app_id"`
-	ConnPolicy  Policy   `json:"conn_policy"`
-	ConnLimit   int      `json:"conn_limit"`
-	AllowGuest  bool     `json:"allow_guest"`
-	GuestIPRate int      `json:"guest_ip_rate"`
-	BizAuth     *BizAuth `json:"biz_auth,omitempty"`
+	AppID      string   `json:"app_id"`
+	ConnPolicy Policy   `json:"conn_policy"`
+	ConnLimit  int      `json:"conn_limit"`
+	AllowGuest bool     `json:"allow_guest"`
+	BizAuth    *BizAuth `json:"biz_auth,omitempty"`
+	// ConnectLimits 是按 IP 的连接限频档位，空表示用默认值。
+	ConnectLimits []ratelimit.Tier `json:"connect_limits,omitempty"`
 }
 
 func (c AppConfig) Validate() error {
@@ -79,9 +82,6 @@ func (c AppConfig) Validate() error {
 		}
 	default:
 		return fmt.Errorf("model: app %q 未知 conn_policy %q", c.AppID, c.ConnPolicy)
-	}
-	if c.AllowGuest && c.GuestIPRate < 1 {
-		return fmt.Errorf("model: app %q 允许访客时 guest_ip_rate 必须 >= 1", c.AppID)
 	}
 	if c.BizAuth != nil {
 		if c.BizAuth.VerifyURL == "" {

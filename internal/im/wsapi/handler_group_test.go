@@ -40,7 +40,7 @@ func newRedisEnv(t *testing.T, policy model.Policy, ids map[string]auth.Identity
 	stream := &hubtest.Stream{}
 	h.AddStream(context.Background(), "a1", stream)
 	fa := &fakeAuth{byToken: map[string]model.Subject{}, ids: ids}
-	handler := New(Deps{Hub: h, Conns: conns, Live: liveList{"im-a", "im-b"}, Auth: fa, Apps: apps, Guests: NewGuestLimiter(),
+	handler := New(Deps{Hub: h, Conns: conns, Live: liveList{"im-a", "im-b"}, Auth: fa, Apps: apps,
 		Cfg: Config{AuthTimeout: 2 * time.Second, IdleTimeout: 10 * time.Second, SendQueue: 8}})
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)

@@ -162,22 +162,20 @@ type IMBizAuth struct {
 type IMConfig struct {
 	// Enabled 关着时这个应用连不上 fp-im：业务 server 接不进来，client
 	// 握手也拒。默认 false。
-	Enabled     bool       `json:"enabled"`
-	ConnPolicy  string     `json:"conn_policy"`
-	ConnLimit   int32      `json:"conn_limit"`
-	AllowGuest  bool       `json:"allow_guest"`
-	GuestIPRate int32      `json:"guest_ip_rate"`
-	BizAuth     *IMBizAuth `json:"biz_auth,omitempty"`
+	Enabled    bool       `json:"enabled"`
+	ConnPolicy string     `json:"conn_policy"`
+	ConnLimit  int32      `json:"conn_limit"`
+	AllowGuest bool       `json:"allow_guest"`
+	BizAuth    *IMBizAuth `json:"biz_auth,omitempty"`
 }
 
 // DefaultIMConfig 返回新建应用的默认 IM 配置。
 func DefaultIMConfig() IMConfig {
 	return IMConfig{
-		Enabled:     false,
-		ConnPolicy:  IMConnPolicyReplace,
-		ConnLimit:   5,
-		AllowGuest:  false,
-		GuestIPRate: 20,
+		Enabled:    false,
+		ConnPolicy: IMConnPolicyReplace,
+		ConnLimit:  5,
+		AllowGuest: false,
 	}
 }
 
@@ -197,9 +195,6 @@ func (c IMConfig) Validate() error {
 		}
 	default:
 		return Failf(ErrInvalidArgument, CodeInvalidArgument, "未知的 conn_policy %q", c.ConnPolicy)
-	}
-	if c.AllowGuest && c.GuestIPRate < 1 {
-		return Failf(ErrInvalidArgument, CodeInvalidArgument, "允许访客时 guest_ip_rate 必须 >= 1")
 	}
 	if c.BizAuth != nil {
 		if c.BizAuth.VerifyURL == "" {

@@ -99,7 +99,7 @@ client 可以顺手校时）。失败的 t=2 之后网关立刻关闭连接。�
 |---|---|---|
 | 首帧格式不对（含旧协议的字符串 `t`）、缺 app、缺令牌、5 秒没发首帧 | `bad_request` | 4001 |
 | 令牌无效、`kind` 未知、不允许访客、访客 id 非法 | `auth_failed` | 4001 |
-| 访客 IP 限流 | `rate_limited` | 4001 |
+| 同一 IP 连接过于频繁（token、访客都算，读首帧之前判） | `rate_limited` | 4001 |
 | 业务方回调拒绝 | 业务方给的 code，`p` 原样转发 | 4001 |
 | 应用不存在、已停用、没开 IM | `app_unavailable` | 4002 |
 | 超出连接策略（reject 已有连接 / limit 已满） | `conn_limited` | 4002 |
@@ -156,7 +156,7 @@ Push / Kick / Sessions / 事件都按完整写法寻址。判断"是不是默认
     {"t":1,"app":"a1","token":"...","kind":"biz","ua":"..."}
 
 client 塞的自定义字段会原样到你手里，可以直接用。`X-Fp-Client-Ip` 是网关判定的
-client 地址（与访客限流同一个来源，取法见下文"client 地址"），
+client 地址（与连接限频同一个来源，取法见下文"client 地址"），
 可以拿来做按 IP 的风控；它不在请求体里，因为 client 自己填的地址不可信。
 
 响应**一律 HTTP 200**，body 是 Result（见上面 ws 协议一节）。成功时额外带 `uid`，

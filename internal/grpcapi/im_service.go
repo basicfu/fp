@@ -14,11 +14,12 @@ import (
 // imServer 实现 IMGatewayService。只对 fp-caller-type: im 开放。
 type imServer struct {
 	fpv1.UnimplementedIMGatewayServiceServer
-	apps *service.ApplicationService
+	apps   *service.ApplicationService
+	limits *service.Limits
 }
 
-func newIMServer(apps *service.ApplicationService) fpv1.IMGatewayServiceServer {
-	return &imServer{apps: apps}
+func newIMServer(apps *service.ApplicationService, limits *service.Limits) fpv1.IMGatewayServiceServer {
+	return &imServer{apps: apps, limits: limits}
 }
 
 // requireIM 拒绝普通应用调用网关接口。与 requireNotIM 一起构成双向隔离：
@@ -51,6 +52,9 @@ func (s *imServer) imApp(ctx context.Context) (*domain.Application, error) {
 	return app, nil
 }
 
+// legacyGuestIPRate 见 im.proto 的 guest_ip_rate。
+const legacyGuestIPRate = 20
+
 func (s *imServer) GetAppIMConfig(ctx context.Context, _ *fpv1.GetAppIMConfigRequest) (*fpv1.GetAppIMConfigResponse, error) {
 	if err := requireIM(ctx); err != nil {
 		return nil, err
@@ -64,7 +68,10 @@ func (s *imServer) GetAppIMConfig(ctx context.Context, _ *fpv1.GetAppIMConfigReq
 		AllowGuest:  app.IM.AllowGuest,
 		ConnPolicy:  app.IM.ConnPolicy,
 		ConnLimit:   app.IM.ConnLimit,
-		GuestIpRate: app.IM.GuestIPRate,
+		GuestIpRate: legacyGuestIPRate,
+	}
+	for _, t := range s.limits.IMConnectTiers(ctx, app.ID) {
+		resp.ConnectIpLimits = append(resp.ConnectIpLimits, &fpv1.IMRateTier{Window: t.Window, Limit: t.Limit})
 	}
 	// 没配 biz_auth 时**不设**这个字段，而不是回一个零值 message：后者会让
 	// fp-im 以为"支持业务方令牌，但地址是空串"，于是 kind:biz 的握手走进一条

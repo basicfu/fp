@@ -56,7 +56,6 @@ func TestGetAppIMConfigReturnsEveryField(t *testing.T) {
 		c.ConnPolicy = domain.IMConnPolicyLimit
 		c.ConnLimit = 3
 		c.AllowGuest = true
-		c.GuestIPRate = 42
 		c.BizAuth = &domain.IMBizAuth{VerifyURL: "https://biz/v", TimeoutMs: 1500, CacheSize: 77}
 	})
 
@@ -74,8 +73,8 @@ func TestGetAppIMConfigReturnsEveryField(t *testing.T) {
 	if !resp.GetAllowGuest() {
 		t.Error("allow_guest = false, want true")
 	}
-	if resp.GetGuestIpRate() != 42 {
-		t.Errorf("guest_ip_rate = %d, want 42", resp.GetGuestIpRate())
+	if resp.GetGuestIpRate() != legacyGuestIPRate {
+		t.Errorf("guest_ip_rate = %d, want 20（老 fp-im 要求 >= 1）", resp.GetGuestIpRate())
 	}
 	b := resp.GetBizAuth()
 	if b == nil {
@@ -166,7 +165,7 @@ func TestIMConfigChangePushesToIMWatcher(t *testing.T) {
 
 	cfg := domain.DefaultIMConfig()
 	cfg.Enabled = true
-	cfg.GuestIPRate = 99
+	cfg.ConnLimit = 9
 	if _, err := e.apps.SetIMConfig(context.Background(), e.app.ID, cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +201,7 @@ func TestIMConfigChangeNotPushedToNormalWatcher(t *testing.T) {
 
 	cfg := domain.DefaultIMConfig()
 	cfg.Enabled = true
-	cfg.GuestIPRate = 88
+	cfg.ConnLimit = 8
 	if _, err := e.apps.SetIMConfig(context.Background(), e.app.ID, cfg); err != nil {
 		t.Fatal(err)
 	}

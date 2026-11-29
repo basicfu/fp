@@ -32,7 +32,7 @@ func TestWechatLoginEndToEnd(t *testing.T) {
 	wx := testsupport.NewFakeWechat(t)
 
 	users := service.NewUserService(pool)
-	codes := service.NewLoginCodeService(rdb, service.WithLoginCodeRateRules())
+	codes := service.NewLoginCodeService(rdb)
 	creg := connector.NewRegistry()
 	for _, c := range []connector.Connector{
 		connector.NewSMSCode(codes),

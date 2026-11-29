@@ -17,6 +17,7 @@ import (
 	"github.com/basicfu/fp/internal/domain"
 	"github.com/basicfu/fp/internal/grpcapi"
 	"github.com/basicfu/fp/internal/notify"
+	"github.com/basicfu/fp/internal/ratelimit"
 	"github.com/basicfu/fp/internal/service"
 	"github.com/basicfu/fp/internal/store"
 	"github.com/basicfu/fp/internal/testsupport"
@@ -86,6 +87,7 @@ func TestSMSCodeLoginEndToEnd(t *testing.T) {
 		Sessions: service.NewSessionService(store.NewSessionStore(rdb), revokePub, store.NewEpochStore(rdb)),
 		Logs:     service.NewLoginLogService(pool),
 		Registry: creg, Codes: codes, Notifier: notifySvc,
+		Limits: service.NewLimits(ratelimit.NewGuard(rdb, ratelimit.WithCallTimeout(10*time.Second)), service.NewRateRules(service.NewConfigService(pool, configPub)), apps),
 	})
 	srv := grpcapi.New(grpcapi.Deps{
 		Auth: auth, Apps: apps, Pub: revokePub, Configs: service.NewConfigService(pool, configPub),

@@ -16,7 +16,7 @@ func (h *handler) handleDelete(w http.ResponseWriter, r *http.Request) {
 	if !authed {
 		return
 	}
-	purgeAt, err := h.d.Accounts.RequestDeletion(r.Context(), c.UserID)
+	purgeAt, err := h.d.Accounts.RequestDeletion(r.Context(), appOf(r).AppID, c.UserID)
 	if err != nil {
 		h.deleteErr(w, err)
 		return

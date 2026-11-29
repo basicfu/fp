@@ -1,7 +1,7 @@
 # fp 安全频率限制设计
 
 - 日期:2026-11-28
-- 状态:设计已与用户逐条确认,待实施
+- 状态:已实施(2026-11-28),与设计的出入见计划 `docs/superpowers/plans/2026-11-28-fp-rate-limiting.md`
 - 相关:kkdesk 仓库 `docs/specs/2026-11-28-rate-limiting-design.md`(**通用机制全文与 kkdesk 侧规则,两边必须同步修改**)、kkdesk 仓库 `docs/specs/2026-11-22-account-fp-direct-design.md`(账号接口直连 fp)、kkdesk 仓库 `docs/specs/2026-11-24-unified-http-response-design.md`(统一响应)、[微信登录](../../wechat-login.md)
 - 起因:登录和账号接口迁到 fp 直连后,fp 自己要承担防撞库、验证码轰炸、绑定与注销滥用、IM 连接洪水的限频。现状只有发码按收件人限频、验证码每码 5 次、IM 访客按 IP 去重计数,密码登录没有任何失败计数
 
@@ -95,7 +95,8 @@
 ## 6. IM 连接
 
 - 规则 `im_connect.ip`:握手阶段按 IP 计数,**token、访客都算**,放在读认证帧之前(`internal/im/wsapi/handler.go` 的握手入口),未认证的洪水尽早拒绝。超限沿用现有的拒绝帧和关闭码(`CloseAuthFailed` + `rate_limited`),文案"连接过于频繁,请稍后再试"。
-- 用主库 Redis(`store`),不用 `im/redisx` 那套(它支持集群,批量脚本的多键不能跨槽)。
+- 用 fp-im 自己的 Redis(`im/redisx`):fp-im 是独立进程,没有主库连接串。同一 IP 的各档键带同一哈希标签(`fp:rl:{规则:主体}:窗口`),集群下也在同一槽,一次脚本判得完。(原定用主库,实施时改。)
+- 握手时还不知道是哪个应用:按 IP 全局计数,档位取已加载应用里最宽的一份(`GetAppIMConfig` 下发),没有则用默认值。
 - **移除访客 id 去重限速**:删除 `internal/im/wsapi/guestlimit.go` 及 `resolveIdentity` 里对它的调用;`GuestIPRate` 从 `model.AppConfig`、`httpapi/application.go`、`fpauth.go`、`web/src/components/ApplicationIMSettings.tsx` 以及对应测试中去掉;`appconfig.go` 里"开了访客必须配 `GuestIPRate`"的校验一并删除。
 - 这样做的后果:fp 不再限制一个 IP 能造多少访客 id(原注释里"id 免费无限造,只能限制造它的人"这道防线退出)。连接后注册不注册、造多少 id,归 kkdesk 管。
 - 默认值要宽松(1m/60,1h/600):旧规则允许同一访客反复重连不占额度,新规则每次连接都计,公司或网吧共用出口、断网后集体重连时容易误伤。

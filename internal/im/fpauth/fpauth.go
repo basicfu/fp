@@ -19,6 +19,7 @@ import (
 
 	"github.com/basicfu/fp/internal/im/auth"
 	"github.com/basicfu/fp/internal/im/model"
+	"github.com/basicfu/fp/internal/ratelimit"
 	fpsdk "github.com/basicfu/fp/sdk"
 )
 
@@ -114,11 +115,13 @@ func (a *Authenticator) Fetch(ctx context.Context, app string) (model.AppConfig,
 		return model.AppConfig{}, translate(err)
 	}
 	cfg := model.AppConfig{
-		AppID:       c.AppID,
-		ConnPolicy:  model.Policy(c.ConnPolicy),
-		ConnLimit:   int(c.ConnLimit),
-		AllowGuest:  c.AllowGuest,
-		GuestIPRate: int(c.GuestIPRate),
+		AppID:      c.AppID,
+		ConnPolicy: model.Policy(c.ConnPolicy),
+		ConnLimit:  int(c.ConnLimit),
+		AllowGuest: c.AllowGuest,
+	}
+	for _, t := range c.ConnectIPLimits {
+		cfg.ConnectLimits = append(cfg.ConnectLimits, ratelimit.Tier{Window: t.Window, Limit: t.Limit})
 	}
 	if b := c.BizAuth; b != nil {
 		cfg.BizAuth = &model.BizAuth{

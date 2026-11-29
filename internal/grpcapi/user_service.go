@@ -147,7 +147,11 @@ func (s *userServer) RequestDeletion(ctx context.Context, req *fpv1.RequestDelet
 	if err != nil {
 		return nil, err
 	}
-	purgeAt, err := s.accounts.RequestDeletion(ctx, id)
+	appID, err := callerAppID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	purgeAt, err := s.accounts.RequestDeletion(ctx, appID, id)
 	if err != nil {
 		return nil, StatusFrom(err)
 	}

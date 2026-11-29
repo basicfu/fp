@@ -10,6 +10,7 @@ import { LabelHint } from '@/components/ui/label-hint'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import ConnectorsPanel from '@/components/ConnectorsPanel'
 import ApplicationIMSettings from '@/components/ApplicationIMSettings'
+import RateLimitsPanel from '@/components/RateLimitsPanel'
 import ApplicationAccountSettings from '@/components/ApplicationAccountSettings'
 import IMCredentialCard from '@/components/IMCredentialCard'
 import { api } from '@/lib/api'
@@ -33,6 +34,7 @@ export default function ApplicationSettings({ app, onSaved }: { app: Application
           <TabsTrigger value="connectors">登录方式</TabsTrigger>
           <TabsTrigger value="account">账号接口</TabsTrigger>
           <TabsTrigger value="im">IM 接入</TabsTrigger>
+          <TabsTrigger value="rate-limits">限频规则</TabsTrigger>
         </TabsList>
 
         <TabsContent value="session" className="pt-4">
@@ -50,6 +52,10 @@ export default function ApplicationSettings({ app, onSaved }: { app: Application
         <TabsContent value="im" className="space-y-4 pt-4">
           <ApplicationIMSettings app={app} onSaved={onSaved} />
           <IMCredentialCard />
+        </TabsContent>
+
+        <TabsContent value="rate-limits" className="pt-4">
+          <RateLimitsPanel appId={app.id} />
         </TabsContent>
       </Tabs>
     </div>

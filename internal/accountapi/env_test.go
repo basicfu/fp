@@ -28,6 +28,7 @@ import (
 	"github.com/basicfu/fp/internal/domain"
 	"github.com/basicfu/fp/internal/notify"
 	"github.com/basicfu/fp/internal/objstore"
+	"github.com/basicfu/fp/internal/ratelimit"
 	"github.com/basicfu/fp/internal/service"
 	"github.com/basicfu/fp/internal/store"
 	"github.com/basicfu/fp/internal/testsupport"
@@ -132,7 +133,12 @@ type env struct {
 
 type dbExec func(ctx context.Context, sql string, args ...any) error
 
-func newEnv(t *testing.T) *env {
+func newEnv(t *testing.T) *env { return newEnvWith(t, false) }
+
+// newLimitedEnv 接上真实的限频规则。
+func newLimitedEnv(t *testing.T) *env { return newEnvWith(t, true) }
+
+func newEnvWith(t *testing.T, limited bool) *env {
 	t.Helper()
 	ctx := context.Background()
 	pool := testsupport.NewTestDB(t)
@@ -142,7 +148,7 @@ func newEnv(t *testing.T) *env {
 
 	objects := objstore.NewMemory()
 	users := service.NewUserService(pool, service.WithObjectStore(objects))
-	codes := service.NewLoginCodeService(rdb, service.WithLoginCodeRateRules())
+	codes := service.NewLoginCodeService(rdb)
 	reg := connector.NewRegistry()
 	for _, c := range []connector.Connector{
 		connector.NewPassword(users), connector.NewSMSCode(codes), connector.NewWechatWeb(connector.WithWechatAPIBase(wx.URL)),
@@ -159,8 +165,13 @@ func newEnv(t *testing.T) *env {
 	sessions := service.NewSessionServiceWithClock(store.NewSessionStore(rdb), store.NewRevokePublisher(rdb), epochs, clk.Now)
 	logs := service.NewLoginLogService(pool)
 	sms := &testsupport.FakeLoginSMS{}
+	var limits *service.Limits
+	if limited {
+		limits = service.NewLimits(ratelimit.NewGuard(rdb, ratelimit.WithCallTimeout(10*time.Second)), service.NewRateRules(service.NewConfigService(pool, nil)), apps)
+	}
 	auth := service.NewAuthService(service.AuthDeps{
-		Apps: apps, Users: users, Sessions: sessions, Logs: logs, Registry: reg, Codes: codes, Notifier: sms,
+		Limits: limits,
+		Apps:   apps, Users: users, Sessions: sessions, Logs: logs, Registry: reg, Codes: codes, Notifier: sms,
 		OAuth: service.NewOAuthStore(rdb), PublicURL: "https://id.example.com",
 	})
 	nreg := notify.NewRegistry()
@@ -172,7 +183,7 @@ func newEnv(t *testing.T) *env {
 		Config: map[string]any{"appId": "wxmp", "appSecret": "sec", "token": "tk", "followReply": "hi"}}); err != nil {
 		t.Fatal(err)
 	}
-	wechat := service.NewWechatMPService(pool, rdb, service.WithWechatMPAPIBase(mpSrv.URL))
+	wechat := service.NewWechatMPService(pool, rdb, service.WithWechatMPAPIBase(mpSrv.URL), service.WithWechatMPLimits(limits))
 
 	app, _, err := apps.Create(ctx, "账号接口", "acct-"+uuid.NewString()[:8])
 	if err != nil {
@@ -197,7 +208,7 @@ func newEnv(t *testing.T) *env {
 	e.app = app
 	e.setAccount(t, func(c *domain.AccountConfig) {})
 	e.h = accountapi.NewRouter(accountapi.Deps{
-		Apps: apps, Auth: auth, Users: users, Accounts: service.NewAccountService(users, sessions, epochs, logs),
+		Apps: apps, Auth: auth, Users: users, Accounts: service.NewAccountService(users, sessions, epochs, logs, service.WithAccountLimits(limits)),
 		WechatMP: wechat, Sessions: sessions, Guard: service.NewDeviceGuard(store.NewNonceStore(rdb)),
 		Check: e.check, Captcha: e.captcha, Redis: rdb,
 	})

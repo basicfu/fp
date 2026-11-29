@@ -139,6 +139,7 @@ test('点"仅保存"提交 push=false，点"保存并推送"提交 push=true', a
   expect(first.type).toBe('DEFAULT')
   expect(first.push).toBe(false)
   expect(first.value).toBe('a: 9\n')
+  expect((calls.find((c) => c.method === 'PUT')!.body as { seq: number }).seq).toBe(1)
 
   // 【辨别力】不能只等编辑框显示 'a: 9\n' 就继续——那正好是这次编辑框里
   // 打的值，reload 触发的 effect 还没跑完时编辑框看起来也是这个值，两者
@@ -300,7 +301,7 @@ test('点加号新建分区，确认后标签页变多并切到新分区', async
 
   await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true))
   const put = calls.find((c) => c.method === 'PUT')!.body as { type: string; value: string; push: boolean }
-  expect(put).toEqual({ type: 'MOBILE', value: '', push: false })
+  expect(put).toEqual({ type: 'MOBILE', value: '', push: false, seq: 0 })
 
   await waitFor(() => expect(screen.getByRole('tab', { name: 'MOBILE' }).getAttribute('aria-selected')).toBe('true'))
 })
@@ -367,4 +368,23 @@ test('删除 DEFAULT 分区后，DEFAULT 标签页仍然展示，内容变空', 
   await waitFor(() => expect(calls.some((c) => c.method === 'DELETE')).toBe(true))
   expect(await screen.findByRole('tab', { name: 'DEFAULT' })).toBeTruthy()
   await waitFor(() => expect(yamlBox().value).toBe(''))
+})
+
+test('保存遇到 409 版本冲突时提示刷新后重试', async () => {
+  const errorSpy = vi.spyOn(toast, 'error').mockImplementation(() => 'toast-id')
+  const fn = vi.fn(async (url: string, init?: RequestInit) => {
+    if ((init?.method ?? 'GET') === 'PUT') {
+      return new Response(JSON.stringify({ code: 'CONFIG_VERSION_CONFLICT', msg: 'conflict' }), { status: 409 })
+    }
+    if (url.includes('/config/types')) return jsonResponse(['DEFAULT'])
+    return jsonResponse({ seq: 1, value: 'a: 1\n' })
+  })
+  vi.stubGlobal('fetch', fn)
+  renderPage()
+
+  await waitFor(() => expect(yamlBox().value).toBe('a: 1\n'))
+  fireEvent.change(yamlBox(), { target: { value: 'a: 9\n' } })
+  fireEvent.click(screen.getByRole('button', { name: '仅保存' }))
+
+  await waitFor(() => expect(errorSpy).toHaveBeenCalledWith('配置已被修改，请刷新后重试'))
 })
