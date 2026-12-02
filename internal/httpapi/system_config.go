@@ -6,6 +6,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/basicfu/fp/internal/config"
 	"github.com/basicfu/fp/internal/domain"
 	"github.com/basicfu/fp/internal/service"
 )
@@ -37,6 +38,19 @@ type saveSystemConfigResponse struct {
 	Seq int64 `json:"seq"`
 }
 
+// checkBootable: 存进去(或回滚到)的配置下次启动时一定要能用。写错或缺必填项现在就拒,
+// 不然 fp 重启起不来, 而系统配置只能在 fp 自己的控制台改, 那时就只剩直接改库。
+func checkBootable(value string) error {
+	cfg, err := config.Parse(value, config.EnvOr("FP_ENV", "DEV"))
+	if err == nil {
+		err = config.CheckRequired(cfg)
+	}
+	if err != nil {
+		return domain.Fail(domain.ErrInvalidArgument, domain.CodeInvalidArgument, err.Error())
+	}
+	return nil
+}
+
 func toSystemConfigDTO(c domain.SystemConfig) systemConfigDTO {
 	return systemConfigDTO{Seq: c.Seq, Value: c.Value}
 }
@@ -53,6 +67,10 @@ func (h *systemConfigHandler) get(w http.ResponseWriter, r *http.Request) {
 func (h *systemConfigHandler) save(w http.ResponseWriter, r *http.Request) {
 	var req saveSystemConfigRequest
 	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, err)
+		return
+	}
+	if err := checkBootable(req.Value); err != nil {
 		writeError(w, err)
 		return
 	}
@@ -94,6 +112,15 @@ func (h *systemConfigHandler) getVersion(w http.ResponseWriter, r *http.Request)
 func (h *systemConfigHandler) rollback(w http.ResponseWriter, r *http.Request) {
 	var req rollbackSystemConfigRequest
 	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, err)
+		return
+	}
+	old, err := h.svc.Version(r.Context(), req.Seq)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if err := checkBootable(old.Value); err != nil {
 		writeError(w, err)
 		return
 	}

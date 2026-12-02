@@ -2,12 +2,8 @@ package config
 
 import (
 	"fmt"
-	"reflect"
 	"strings"
 	"testing"
-	"time"
-
-	"github.com/basicfu/fp/internal/domain"
 )
 
 // TestParseReadsEveryField 逐字段断言，是 yaml tag 的护栏：漏写 tag 的
@@ -25,9 +21,6 @@ http:
   addr: ":18080"
 grpc:
   addr: ":19090"
-bootstrap_admin:
-  user: root
-  password: s3cret
 `, "prod")
 	if err != nil {
 		t.Fatalf("Parse() error = %v", err)
@@ -37,8 +30,6 @@ bootstrap_admin:
 		{"log.level", cfg.Log.Level, "debug"},
 		{"http.addr", cfg.HTTP.Addr, ":18080"},
 		{"grpc.addr", cfg.GRPC.Addr, ":19090"},
-		{"bootstrap_admin.user", cfg.BootstrapAdmin.User, "root"},
-		{"bootstrap_admin.password", cfg.BootstrapAdmin.Password, "s3cret"},
 	} {
 		if tc.got != tc.want {
 			t.Errorf("%s = %q, want %q", tc.name, tc.got, tc.want)
@@ -136,9 +127,6 @@ http:
   addr: ":18080"
 grpc:
   addr: ":19090"
-bootstrap_admin:
-  user: admin
-  password: admin
 `, "prod")
 	if err != nil {
 		t.Fatalf("Parse() error = %v", err)
@@ -156,9 +144,6 @@ bootstrap_admin:
 	if got.Log.Level != cfg.Log.Level || got.HTTP.Addr != cfg.HTTP.Addr || got.GRPC.Addr != cfg.GRPC.Addr {
 		t.Errorf("往返后 log/http/grpc = %+v/%+v/%+v，原始 = %+v/%+v/%+v",
 			got.Log, got.HTTP, got.GRPC, cfg.Log, cfg.HTTP, cfg.GRPC)
-	}
-	if got.BootstrapAdmin != cfg.BootstrapAdmin {
-		t.Errorf("往返后 BootstrapAdmin = %+v，期望 %+v", got.BootstrapAdmin, cfg.BootstrapAdmin)
 	}
 }
 
@@ -239,22 +224,6 @@ func TestParseAccountDeletion(t *testing.T) {
 	}
 }
 
-func TestParseVerifyCodeEmailTemplate(t *testing.T) {
-	for text, want := range map[string]string{
-		"": DefaultVerifyEmailTemplate,
-		"verify_code:\n  email_template: \"  \"\n":       DefaultVerifyEmailTemplate,
-		"verify_code:\n  email_template: kk_mail_code\n": "kk_mail_code",
-	} {
-		cfg, err := Parse(text, "DEV")
-		if err != nil {
-			t.Fatalf("Parse(%q): %v", text, err)
-		}
-		if cfg.VerifyCode.EmailTemplate != want {
-			t.Errorf("Parse(%q) 邮件模板 = %q, want %q", text, cfg.VerifyCode.EmailTemplate, want)
-		}
-	}
-}
-
 func TestParseOSS(t *testing.T) {
 	cfg, err := Parse(`
 oss:
@@ -314,69 +283,51 @@ func TestParseAccountAPITrustedProxies(t *testing.T) {
 	}
 }
 
-func TestParseAvatarMaxMB(t *testing.T) {
-	if int64(DefaultAvatarMaxMB)<<20 != domain.AvatarMaxBytes {
-		t.Fatal("默认值应与 domain.AvatarMaxBytes 一致")
+// bootstrap_admin 已不可配：存量配置里有它照常解析，读完丢掉，ToYAML 不再写出来。
+func TestParseDropsLegacyBootstrapAdmin(t *testing.T) {
+	cfg, err := Parse("bootstrap_admin:\n  user: root\n  password: s3cret\n", "dev")
+	if err != nil || cfg.LegacyBootstrapAdmin != nil {
+		t.Fatalf("%v %v", cfg, err)
 	}
-	for yml, want := range map[string]AvatarMaxMB{
-		"": 1, "account_api:\n  trusted_proxies: []\n": 1, "account_api:\n  avatar_max_mb:\n": 1,
-		"account_api:\n  avatar_max_mb: 1\n": 1, "account_api:\n  avatar_max_mb: 10\n": 10, "account_api:\n  avatar_max_mb: 3\n": 3,
-		// 写错的退回默认，不拦启动。
-		"account_api:\n  avatar_max_mb: 0\n": 1, "account_api:\n  avatar_max_mb: -2\n": 1, "account_api:\n  avatar_max_mb: 11\n": 1,
-		"account_api:\n  avatar_max_mb: 1.5\n": 1, "account_api:\n  avatar_max_mb: 2M\n": 1, "account_api:\n  avatar_max_mb: [3]\n": 1,
-	} {
-		cfg, err := Parse(yml, "dev")
-		if err != nil || cfg.AccountAPI.AvatarMaxMB != want {
-			t.Errorf("%q: %v %v, want %d", yml, cfg, err, want)
+	if text, err := ToYAML(cfg); err != nil || strings.Contains(text, "bootstrap_admin") || strings.Contains(text, "s3cret") {
+		t.Fatalf("%v\n%s", err, text)
+	}
+}
+
+// verify_code 段已废弃：存量配置里有它照常解析，读完丢掉，ToYAML 不再写出来。
+func TestParseDropsLegacyVerifyCode(t *testing.T) {
+	cfg, err := Parse("verify_code:\n  email_template: x\n  rate_limit:\n    sms:\n      - window: 30s\n        limit: 1\n", "dev")
+	if err != nil || cfg.LegacyVerifyCode != nil {
+		t.Fatalf("%v %v", cfg, err)
+	}
+	if text, err := ToYAML(cfg); err != nil || strings.Contains(text, "verify_code") {
+		t.Fatalf("%v\n%s", err, text)
+	}
+}
+
+// avatar_max_mb 没有默认值：没配由 CheckRequired 拦下(拒绝启动、拒绝保存)，写错 Parse 就报错。
+func TestAvatarMaxMBRequired(t *testing.T) {
+	cfg, err := Parse("", "dev")
+	if err != nil || cfg.AccountAPI.AvatarMaxMB != 0 || CheckRequired(cfg) == nil {
+		t.Fatalf("没配要被拦下: %v %v", cfg.AccountAPI.AvatarMaxMB, err)
+	}
+	for _, v := range []string{"1", "10", "3"} {
+		cfg, err := Parse("account_api:\n  avatar_max_mb: "+v+"\n", "dev")
+		if err != nil || CheckRequired(cfg) != nil || fmt.Sprint(int(cfg.AccountAPI.AvatarMaxMB)) != v {
+			t.Errorf("%s: %v", v, err)
 			continue
 		}
-		text, err := ToYAML(cfg)
-		if err != nil || !strings.Contains(text, fmt.Sprintf("avatar_max_mb: %d\n", want)) {
-			t.Errorf("ToYAML: %v\n%s", err, text)
+		text, _ := ToYAML(cfg)
+		if again, err := Parse(text, "dev"); err != nil || again.AccountAPI.AvatarMaxMB != cfg.AccountAPI.AvatarMaxMB {
+			t.Errorf("往返 %s: %v", v, err)
 		}
-		if again, err := Parse(text, "dev"); err != nil || again.AccountAPI.AvatarMaxMB != want {
-			t.Errorf("往返 %q: %v", yml, err)
+	}
+	for _, v := range []string{"0", "-2", "11", "1.5", "2M", "[3]"} {
+		if _, err := Parse("account_api:\n  avatar_max_mb: "+v+"\n", "dev"); err == nil {
+			t.Errorf("%s 应报错", v)
 		}
 	}
 	if b := AvatarMaxMB(3).Bytes(); b != 3<<20 {
 		t.Errorf("Bytes = %d", b)
-	}
-}
-
-func TestParseVerifyCodeRateLimit(t *testing.T) {
-	cfg, err := Parse("", "DEV")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(cfg.VerifyCode.RateLimit.SMS, DefaultVerifyRateRules()) || !reflect.DeepEqual(cfg.VerifyCode.RateLimit.Email, DefaultVerifyRateRules()) {
-		t.Fatalf("没写 rate_limit 时两个渠道都是默认值: %+v", cfg.VerifyCode.RateLimit)
-	}
-	// 只改邮件:短信不受影响;时长写 Go 格式。
-	cfg, err = Parse("verify_code:\n  rate_limit:\n    email:\n      - window: 1m\n        limit: 3\n", "DEV")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := []RateRule{{Window: time.Minute, Limit: 3}}; !reflect.DeepEqual(cfg.VerifyCode.RateLimit.Email, want) ||
-		!reflect.DeepEqual(cfg.VerifyCode.RateLimit.SMS, DefaultVerifyRateRules()) {
-		t.Fatalf("rate_limit = %+v", cfg.VerifyCode.RateLimit)
-	}
-	// 写回 YAML 再读回来不变(首次启动会把默认值整份写进库)。
-	text, err := ToYAML(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if back, err := Parse(text, "DEV"); err != nil || !reflect.DeepEqual(back.VerifyCode.RateLimit, cfg.VerifyCode.RateLimit) {
-		t.Fatalf("往返: %v %+v", err, back)
-	}
-	for _, bad := range []string{
-		"verify_code:\n  rate_limit:\n    sms: []\n",
-		"verify_code:\n  rate_limit:\n    sms:\n      - window: 30s\n        limit: 0\n",
-		"verify_code:\n  rate_limit:\n    email:\n      - window: 0s\n        limit: 1\n",
-		"verify_code:\n  rate_limit:\n    email:\n      - window: 1m\n        limit: 1\n      - window: 60s\n        limit: 2\n",
-		"verify_code:\n  rate_limit:\n    email:\n      - window: abc\n        limit: 1\n",
-	} {
-		if _, err := Parse(bad, "DEV"); err == nil {
-			t.Errorf("Parse(%q) 应报错", bad)
-		}
 	}
 }

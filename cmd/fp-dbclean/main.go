@@ -178,7 +178,7 @@ func run() error {
 	if mode == "reset" {
 		fmt.Println("下次启动 fp 会重跑全部迁移重建表结构。")
 	}
-	fmt.Println("引导管理员已被清除，重启 fp 时若系统配置里没有 bootstrap_admin，会用内置默认账号 admin/admin 重新创建。")
+	fmt.Println("引导管理员已被清除，重启 fp 时会用内置默认账号 admin/admin 重新创建。")
 	return nil
 }
 

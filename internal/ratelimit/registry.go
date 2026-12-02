@@ -79,7 +79,7 @@ const (
 	msgVerify = "验证失败次数过多，请稍后再试"
 )
 
-// DefaultSendTiers 是发码收件人规则的默认档位,配置文件 verify_code.rate_limit 可换掉它(见 WithDefault)。
+// DefaultSendTiers 是发码收件人规则的默认档位,按应用改在「限频规则」页。
 func DefaultSendTiers() []Tier { return []Tier{{"30s", 1}, {"1h", 5}, {"1d", 10}} }
 
 // Registry 是 fp 自己的规则,按页面展示顺序。

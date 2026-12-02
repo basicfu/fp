@@ -53,19 +53,6 @@ func main() {
 	}
 }
 
-// resolveBootstrapAdmin 两项都为空时落到内置默认值 admin/admin。系统
-// 配置表首次启动必然是空的，不给默认值会导致数据库里一个管理员都没有、
-// 谁都登不进控制台去创建这张表的第一条记录——见
-// docs/superpowers/specs/2026-09-21-fp-system-config-design.md 第六节。
-// EnsureBootstrap 靠 WHERE NOT EXISTS 判空（ON CONFLICT 只兜两实例同时首启的
-// 竞态），这个默认值只在"库里还没有任何管理员"时才真正生效。
-func resolveBootstrapAdmin(cfg config.BootstrapAdmin) config.BootstrapAdmin {
-	if cfg.User == "" && cfg.Password == "" {
-		return config.BootstrapAdmin{User: service.DefaultAdminUsername, Password: service.DefaultAdminPassword}
-	}
-	return cfg
-}
-
 // seedDefaultsYAML 在系统配置表还没有任何版本（cur.Seq == 0）时，把 cfg
 // 序列化成 YAML 原文，供调用方存成第一版；已经有版本时返回
 // ok=false，调用方不该覆盖管理员可能已经改过的内容。
@@ -132,10 +119,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	cfg.BootstrapAdmin = resolveBootstrapAdmin(cfg.BootstrapAdmin)
 
-	// 系统配置表还没有任何版本（全新库）时，把刚解析出来的默认值（含
-	// bootstrap_admin 的 admin/admin 兜底）写成第一版——「系统配置」页面
+	// 系统配置表还没有任何版本（全新库）时，把刚解析出来的默认值写成第一版——「系统配置」页面
 	// 第一次打开就有真实内容可以直接改，不是一个空编辑框加一段 placeholder。
 	// 已经有人存过版本时不碰，不能覆盖管理员可能已经改过的内容。
 	if yamlText, ok, err := seedDefaultsYAML(sysCfg, cfg); err != nil {
@@ -144,6 +129,10 @@ func run() error {
 		if _, err := systemConfigs.Save(ctx, yamlText); err != nil {
 			return err
 		}
+	}
+	// 在写入首版之后才拦: 全新库也先把配置写进去, 再提示缺哪项, 照着改库就行。
+	if err := config.CheckRequired(cfg); err != nil {
+		return err
 	}
 
 	log := logging.Setup(cfg.Log.Level, cfg.Env)
@@ -190,7 +179,8 @@ func run() error {
 		service.WithSessionEvents(appEvents), service.WithSessionApps(appSvc))
 
 	adminSvc := service.NewAdminService(pool, rdb)
-	if err := adminSvc.EnsureBootstrap(ctx, cfg.BootstrapAdmin.User, cfg.BootstrapAdmin.Password); err != nil {
+	// 首个管理员固定 admin/admin, 只在 admin 表为空(全新库)时建: 一次性的事不放进系统配置, 免得一直残留、让人以为改它有用。
+	if err := adminSvc.EnsureBootstrap(ctx, service.DefaultAdminUsername, service.DefaultAdminPassword); err != nil {
 		return err
 	}
 
@@ -214,10 +204,7 @@ func run() error {
 			}
 		}))
 
-	// 发码收件人规则的默认值来自系统配置，控制台「限频规则」页配了的以页面为准。
-	guard := ratelimit.NewGuard(rdb,
-		ratelimit.WithDefault(ratelimit.SMSSendTarget, rateTiers(cfg.VerifyCode.RateLimit.SMS)),
-		ratelimit.WithDefault(ratelimit.EmailSendTarget, rateTiers(cfg.VerifyCode.RateLimit.Email)))
+	guard := ratelimit.NewGuard(rdb)
 	rateRules := service.NewRateRules(configSvc)
 	go rateRules.Run(ctx, configPub)
 	limits := service.NewLimits(guard, rateRules, appSvc)
@@ -236,20 +223,18 @@ func run() error {
 		service.WithNotifyRecipients(domain.NotifyChannelWechatMP, wechatMPSvc.ResolveRecipient))
 
 	authSvc := service.NewAuthService(service.AuthDeps{
-		Apps:     appSvc,
-		Users:    userSvc,
-		Sessions: sessionSvc,
-		Logs:     logSvc,
-		Registry: registry,
-		Limits:   limits,
-		Codes:    loginCodes,
-		Notifier: notifySvc,
-		// 短信验证码模板固定是 verify_code，邮件的可在系统配置里改。
-		EmailCodeTemplate: cfg.VerifyCode.EmailTemplate,
-		Authz:             authzSvc,
-		OAuth:             service.NewOAuthStore(rdb),
-		PublicURL:         cfg.PublicURL,
-		Events:            appEvents,
+		Apps:      appSvc,
+		Users:     userSvc,
+		Sessions:  sessionSvc,
+		Logs:      logSvc,
+		Registry:  registry,
+		Limits:    limits,
+		Codes:     loginCodes,
+		Notifier:  notifySvc,
+		Authz:     authzSvc,
+		OAuth:     service.NewOAuthStore(rdb),
+		PublicURL: cfg.PublicURL,
+		Events:    appEvents,
 	})
 
 	accountSvc := service.NewAccountService(userSvc, sessionSvc, epochStore, logSvc,
@@ -446,13 +431,4 @@ func openObjectStore(cfg config.OSS) objstore.Store {
 		return nil
 	}
 	return objects
-}
-
-// rateTiers 把系统配置里的发码频率规则换成限频档位。
-func rateTiers(rules []config.RateRule) []ratelimit.Tier {
-	out := make([]ratelimit.Tier, 0, len(rules))
-	for _, r := range rules {
-		out = append(out, ratelimit.Tier{Window: ratelimit.FormatWindow(r.Window), Limit: int64(r.Limit)})
-	}
-	return out
 }

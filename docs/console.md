@@ -32,9 +32,9 @@
 
     go build -o fp ./cmd/fp && FP_POSTGRES_URL=... FP_REDIS_URL=... ./fp
 
-**控制台的登录账号**：全新库首次启动时创建 `admin` / `admin`（系统配置里
-`bootstrap_admin` 两项都为空时的内置默认值）。账号存在数据库 `admin` 表里，
-之后改系统配置不会改已有账号。登录名与密码都可以在控制台右上角「修改密码」
+**控制台的登录账号**：全新库首次启动时（`admin` 表为空）创建 `admin` / `admin`，
+不可配置，部署后第一时间登录改掉。账号存在数据库 `admin` 表里。系统配置里旧的
+`bootstrap_admin` 段已废弃，留着也不生效，下次保存时可删掉。登录名与密码都可以在控制台右上角「修改密码」
 里改，改完会退出所有控制台（包括当前这个），用新的登录名/密码重新登录；
 登录时若仍是默认密码，会弹一条可忽略的提示。
 
@@ -132,7 +132,7 @@ Vite 把 `/admin/api` 代理到 `localhost:8080`，浏览器看到的仍是同�
 | `/notify/providers` | 通知供应商列表：新建（选类型，表单随类型变化）、启停、删除（仍被模板引用时不能删） |
 | `/notify/providers/:id` | 通知供应商详情：编辑备注与配置（secret 显示为掩码，不改动即保持原值），反向查看被哪些模板引用 |
 | `/notify/logs` | 通知发送记录：按模板 code、结果筛选；每次供应商尝试一条，不含变量与内容 |
-| `/system-config` | fp 自身的系统配置：监听地址、首次管理员（仅 `admin` 表为空时生效）、公网地址 `public_url`、验证码邮件模板与发码频率（`verify_code`，见下），保存后重启生效 |
+| `/system-config` | fp 自身的系统配置：监听地址、首次管理员（仅 `admin` 表为空时生效）、公网地址 `public_url`、头像上限（`account_api.avatar_max_mb`，必填），保存后重启生效；保存或回滚前会按启动时的规则校验，起不来的配置存不进去 |
 | `/system-config/versions` | 系统配置版本历史：查看某一版内容、回滚到某一版 |
 
 通知的模型与调用方式见 [通知接入文档](notify.md)。
@@ -247,10 +247,12 @@ export FP_IM_FPSDK_SECRET=<这里>
 
 ```yaml
 account_api:
-  avatar_max_mb: 1   # 整数 MB，1..10，默认 1；改完重启生效
+  avatar_max_mb: 1   # 必填，整数 MB，1..10；改完重启生效
 ```
 
-账号接口的直传（`/avatar/sign`）、老接口 `PUT /avatar`、gRPC `UpdateAvatar` 共用这一个上限。写得不合法（不是整数、超出 1..10）按默认值处理并打一条 Error，不影响启动。SDK 在本地仍按 1 MB（`fpsdk.AvatarMaxBytes`）拦，调大只对账号接口有意义；三方头像抓取固定 1 MB。
+**必填、没有默认值**：没配或写错（不是整数、超出 1..10），fp 拒绝启动；控制台保存、回滚到这样的版本也会被拒。
+系统配置存在库里，fp 起不来时只能直接改库：`system_config` 表取 `seq` 最大的一行改它的 `value`，或插入一行 `seq` 更大的新版本。
+账号接口的直传（`/avatar/sign`）、老接口 `PUT /avatar`、gRPC `UpdateAvatar` 共用这一个上限。SDK 在本地仍按 1 MB（`fpsdk.AvatarMaxBytes`）拦，调大只对账号接口有意义；三方头像抓取固定 1 MB。
 
 ### 头像直传要配的 OSS 项
 
@@ -276,31 +278,7 @@ account_api:
 
 `rate_limits_observe`（同一分区，规则名 → `true` / `false`，选填）让一条规则只记日志不拦截，日志里搜「观察命中」。
 
-## 发码频率（系统配置 `verify_code.rate_limit`）
+## 发码频率
 
-这里只是「短信发码 / 邮件发码（收件人）」的默认值，应用在「限频规则」页配了的以页面为准。
-
-
-按收件人（手机号 / 邮箱）计数，短信、邮件各一套规则，全部满足才发。`window` 写 Go 时长（`30s`、`1h`、`24h`），`limit` 是这段时间内最多几条。没写就是默认值；每个渠道至少一条规则，没有"关掉限制"这一档。
-
-```yaml
-verify_code:
-  email_template: verify_code_email
-  rate_limit:
-    sms:
-      - window: 30s
-        limit: 1
-      - window: 1h
-        limit: 5
-      - window: 24h
-        limit: 10
-    email:
-      - window: 30s
-        limit: 1
-      - window: 1h
-        limit: 5
-      - window: 24h
-        limit: 10
-```
-
-计数键按 `window` 命名：只改 `limit` 计数接着算，改了 `window` 就从零算。
+短信发码、邮件发码（按收件人、按 IP）和别的限频规则一样，只在应用详情「限频规则」页配，没配用代码默认值（收件人 30 秒 1 条、1 小时 5 条、1 天 10 条）。
+系统配置里原来的 `verify_code` 段（发码频率、邮件模板）已废弃：存量配置里留着照常解析、直接忽略，下次保存时可删掉；邮件验证码模板固定是 `verify_code_email`。

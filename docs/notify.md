@@ -103,7 +103,7 @@ err := client.Notify().Send(ctx, "order_alert", "", params, fpsdk.WithIdempotenc
 2. **关联**：模板详情页关联至少一个短信供应商并填供应商侧的模板 ID；多个供应商时按优先级逐家降级，与第 2 节一致。
 3. **登录方式**：在应用的「登录方式」里启用 `sms_code`（可以关掉「首次登录自动注册」，关掉后没注册过的手机号即使验证码正确也进不来）。
 
-业务方给已登录用户发的身份校验码（`Users().SendVerifyCode`，见 [user.md 第 9 节](user.md)）短信同样用 `verify_code`；邮件用 email 渠道的 **`verify_code_email`** 模板（变量也只有 `code`，code 可在系统配置 `verify_code.email_template` 改）。
+业务方给已登录用户发的身份校验码（`Users().SendVerifyCode`，见 [user.md 第 9 节](user.md)）短信同样用 `verify_code`；邮件用 email 渠道的 **`verify_code_email`** 模板（变量也只有 `code`，code 固定）。
 
 业务方调用见 [SDK 文档](../sdk/README.md#登录--登出)：`auth.SendLoginCode(ctx, phone)` 发码，用户收到后 `auth.Login` 用 `ConnectorType: "sms_code"`、`phone` + `code` 登录。
 
@@ -111,7 +111,7 @@ err := client.Notify().Send(ctx, "order_alert", "", params, fpsdk.WithIdempotenc
 |---|---|
 | 验证码 | 6 位数字，5 分钟有效，一次性 |
 | 校验次数 | 同一个码最多校验 5 次，第 6 次校验起作废（哪怕码是对的，防爆破）。5 次用满之后重发，收到的是新码 |
-| 发码频率 | 按收件人计数，短信、邮件各一套，默认值在系统配置 `verify_code.rate_limit.sms` / `.email` 里（改完重启），应用详情「限频规则」页可按应用改（立即生效）；另有按 IP 的上限，默认都是 30 秒 1 条、1 小时 5 条、1 天 10 条。登录、验身份、换绑、设密码共用同一份计数。超出返回 `RATE_LIMITED`，`detail.retryAfterMs` 是剩余等待毫秒数。发送失败同样占用额度：供应商超时但其实已送达的情况不少见，退还额度会让重试绕过上限 |
+| 发码频率 | 按收件人计数，短信、邮件各一套，在应用详情「限频规则」页按应用配（立即生效），没配用代码默认值；另有按 IP 的上限，默认都是 30 秒 1 条、1 小时 5 条、1 天 10 条。登录、验身份、换绑、设密码共用同一份计数。超出返回 `RATE_LIMITED`，`detail.retryAfterMs` 是剩余等待毫秒数。发送失败同样占用额度：供应商超时但其实已送达的情况不少见，退还额度会让重试绕过上限 |
 | 重复发送 | 有效期内再发复用同一个码并续满 5 分钟，不会让用户手里已收到的码作废；被限流的重发更是不会动它 |
 
 **失败**：发不出验证码有三种原因，各占一个错误码，要去的地方也不同：

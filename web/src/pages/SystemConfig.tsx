@@ -16,9 +16,6 @@ const PLACEHOLDER = [
   '  addr: ":8080"',
   'grpc:',
   '  addr: ":9090"',
-  'bootstrap_admin:',
-  '  user: admin',
-  '  password: admin',
   'account_api:',
   '  avatar_max_mb: 1',
 ].join('\n')

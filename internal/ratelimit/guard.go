@@ -92,16 +92,6 @@ type Guard struct {
 // Option 调整 Guard。
 type Option func(*Guard)
 
-// WithDefault 换掉一条规则的默认档位(发码收件人规则的默认值来自系统配置文件)。
-func WithDefault(rule string, tiers []Tier) Option {
-	return func(g *Guard) {
-		if r, ok := g.rules[rule]; ok && len(tiers) > 0 {
-			r.Default = tiers
-			g.rules[rule] = r
-		}
-	}
-}
-
 // WithCallTimeout 换掉单次调用的超时。生产用默认值；测试连的是远端 Redis，机器忙时 100 毫秒不够。
 func WithCallTimeout(d time.Duration) Option {
 	return func(g *Guard) { g.timeout = d }
@@ -135,7 +125,7 @@ func NewGuard(rdb redis.UniversalClient, opts ...Option) *Guard {
 	return g
 }
 
-// Defaults 返回规则的默认档位(含 WithDefault 换过的)。
+// Defaults 返回规则的默认档位。
 func (g *Guard) Defaults(rule string) []Tier { return g.rules[rule].Default }
 
 // key 的 {} 是集群哈希标签:同一主体的各档落在同一槽。

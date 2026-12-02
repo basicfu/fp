@@ -10,7 +10,7 @@
 
 **fp 对图片只存不处理。** 不解码、不裁剪、不压缩、不转格式、不去 EXIF（照片里的拍摄位置等元数据会原样保留）。头像多大、什么尺寸、要不要压缩由业务方决定：客户端在上传前压到业务规定的规格，业务服务端校验大小。fp 只做两件事：
 
-- 兜底上限默认 1 MB（SDK 本地按 `fpsdk.AvatarMaxBytes` 拦；服务端取系统配置 `account_api.avatar_max_mb`，见[控制台文档](console.md)）。它只是防止接入方漏了校验，正常头像只有几 KB 到几十 KB，业务方应当设一个严得多的限制。
+- 上限取系统配置 `account_api.avatar_max_mb`（必填，见[控制台文档](console.md)）；SDK 本地另按 1 MB（`fpsdk.AvatarMaxBytes`）拦。它只是防止接入方漏了校验，正常头像只有几 KB 到几十 KB，业务方应当设一个严得多的限制。
 - 按文件头识别类型，只接受 JPEG、PNG、WebP。不看文件名、不信调用方声明的类型。
 
 **哈希即版本。** `avatar_hash` 是图片原始字节 SHA-256 前 16 字节的十六进制（32 个小写字符）。换头像即换哈希，所以按哈希取到的内容永不变化，可以无限期缓存；客户端也据此判断要不要重新下载。
@@ -56,7 +56,7 @@ purgeAt, err := u.RequestDeletion(ctx, userID)                     // 提交注�
 | `USER_NOT_FOUND` | `ErrNotFound` | NotFound | 用户不存在（`userID` 不是 UUID 也算） |
 | `AVATAR_NOT_FOUND` | `ErrNotFound` | NotFound | 没有这个哈希的头像——已被替换或清除 |
 | `NICKNAME_INVALID` | `ErrInvalidArgument` | InvalidArgument | 昵称不合规 |
-| `AVATAR_INVALID` | `ErrInvalidArgument` | InvalidArgument | 图片超过上限（默认 1 MB），或不是 JPEG / PNG / WebP |
+| `AVATAR_INVALID` | `ErrInvalidArgument` | InvalidArgument | 图片超过上限（系统配置 `account_api.avatar_max_mb`），或不是 JPEG / PNG / WebP |
 | `INVALID_ARGUMENT` | `ErrInvalidArgument` | InvalidArgument | 性别不在取值范围内 |
 | `APP_DISABLED` | `ErrForbidden` | PermissionDenied | 调用方应用已停用 |
 | `ACCOUNT_FROZEN` | `ErrForbidden` | PermissionDenied | `RequestDeletion`：账号已被冻结，不能注销 |
@@ -193,7 +193,7 @@ r, err := u.ExchangeBindOAuth(ctx, userID, fpTicket)              // 或 PollBin
 err = u.SetPassword(ctx, userID, password)
 ```
 
-- **验证码**：6 位、5 分钟、最多试 5 次，只对这个 `userID` 有效、不能拿去登录。限流与 `SendLoginCode` 共用按收件人的计数（30 秒 1 条、1 小时 5 条、1 天 10 条）。短信用模板 `verify_code`，邮件用系统配置 `verify_code.email_template`（默认 `verify_code_email`，email 渠道、变量只有 `code`）。
+- **验证码**：6 位、5 分钟、最多试 5 次，只对这个 `userID` 有效、不能拿去登录。限流与 `SendLoginCode` 共用按收件人的计数（30 秒 1 条、1 小时 5 条、1 天 10 条）。短信用模板 `verify_code`，邮件用模板 `verify_code_email`（email 渠道、变量只有 `code`）。
 - **先验旧、再换新**这类流程由业务方编排：`VerifyCode` 旧号码通过后自己记一张短期票据，再 `BindIdentity` 新号码。
 - **绑微信**与扫码登录同一套：同一个回调地址、同样的 web / desktop 模式。发起时就绑定了 `userID`，绑定的票据 / state 不能拿去登录，也不能给别的用户用。微信昵称头像只在本次结论里给一次，fp 不存。
 - **解绑**：`wechat` 一次删掉全部微信身份（网站应用、移动应用、服务号 openid 及同 unionId 的身份），不影响服务号通知订阅。删完要还能登录：还剩手机号或微信，或者还剩邮箱 / 用户名且设过密码。
