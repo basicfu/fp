@@ -30,7 +30,7 @@ var errTable = map[string]struct {
 	"internal":         {http.StatusInternalServerError, "服务器开小差了，请稍后重试"},
 	"nickname_invalid": {http.StatusBadRequest, "昵称不符合要求"},
 	"avatar_invalid":   {http.StatusBadRequest, "头像图片格式不支持"},
-	"avatar_too_large": {http.StatusRequestEntityTooLarge, "头像图片不能超过 256 KB"},
+	"avatar_too_large": {http.StatusRequestEntityTooLarge, "最大上传图片 1M"},
 	"not_found":        {http.StatusNotFound, "头像不存在"},
 	// 不用 401: 那会让客户端以为登录过期而清掉登录态。客户端按服务端时间校正、重签后自动重试一次。
 	"device_unverified": {http.StatusForbidden, "设备校验失败，请检查系统时间后重试"},
@@ -144,6 +144,10 @@ func (h *handler) usersErr(w http.ResponseWriter, op string, err error) {
 		h.writeErr(w, "nickname_invalid", msg)
 	case code == domain.CodeAvatarInvalid:
 		h.writeErr(w, "avatar_invalid", msg)
+	case code == domain.CodeAvatarTooLarge:
+		h.writeErr(w, "avatar_too_large", msg)
+	case errors.Is(err, domain.ErrRateLimited):
+		h.rateLimited(w, err)
 	case code == domain.CodeAvatarNotFound:
 		h.writeErr(w, "not_found", "")
 	case code == domain.CodeUserNotFound:

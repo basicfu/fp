@@ -14,6 +14,7 @@ import (
 
 type aliyun struct {
 	cfg    config.OSS
+	region string
 	client *oss.Client
 }
 
@@ -29,7 +30,7 @@ func newAliyun(cfg config.OSS) (*aliyun, error) {
 		WithCredentialsProvider(credentials.NewStaticCredentialsProvider(cfg.AccessKeyID, cfg.AccessKeySecret)).
 		WithRegion(region).
 		WithEndpoint(bareEndpoint(cfg.Endpoint))
-	return &aliyun{cfg: cfg, client: oss.NewClient(c)}, nil
+	return &aliyun{cfg: cfg, region: region, client: oss.NewClient(c)}, nil
 }
 
 func (a *aliyun) Put(ctx context.Context, key, contentType string, body []byte, cacheControl string) error {
@@ -58,5 +59,9 @@ func (a *aliyun) Delete(ctx context.Context, key string) error {
 	}
 	return nil
 }
+
+func (a *aliyun) Bucket() string { return a.cfg.Bucket }
+
+func (a *aliyun) SignPost(req PostRequest) PostForm { return signPost(a.cfg, a.region, req) }
 
 func (a *aliyun) URL(key string) string { return PublicURL(a.cfg, key) }

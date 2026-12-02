@@ -10,7 +10,7 @@
 
 **fp 对图片只存不处理。** 不解码、不裁剪、不压缩、不转格式、不去 EXIF（照片里的拍摄位置等元数据会原样保留）。头像多大、什么尺寸、要不要压缩由业务方决定：客户端在上传前压到业务规定的规格，业务服务端校验大小。fp 只做两件事：
 
-- 兜底上限 1 MB（`fpsdk.AvatarMaxBytes`）。它只是防止接入方漏了校验，正常头像只有几 KB 到几十 KB，业务方应当设一个严得多的限制。
+- 兜底上限默认 1 MB（SDK 本地按 `fpsdk.AvatarMaxBytes` 拦；服务端取系统配置 `account_api.avatar_max_mb`，见[控制台文档](console.md)）。它只是防止接入方漏了校验，正常头像只有几 KB 到几十 KB，业务方应当设一个严得多的限制。
 - 按文件头识别类型，只接受 JPEG、PNG、WebP。不看文件名、不信调用方声明的类型。
 
 **哈希即版本。** `avatar_hash` 是图片原始字节 SHA-256 前 16 字节的十六进制（32 个小写字符）。换头像即换哈希，所以按哈希取到的内容永不变化，可以无限期缓存；客户端也据此判断要不要重新下载。
@@ -56,7 +56,7 @@ purgeAt, err := u.RequestDeletion(ctx, userID)                     // 提交注�
 | `USER_NOT_FOUND` | `ErrNotFound` | NotFound | 用户不存在（`userID` 不是 UUID 也算） |
 | `AVATAR_NOT_FOUND` | `ErrNotFound` | NotFound | 没有这个哈希的头像——已被替换或清除 |
 | `NICKNAME_INVALID` | `ErrInvalidArgument` | InvalidArgument | 昵称不合规 |
-| `AVATAR_INVALID` | `ErrInvalidArgument` | InvalidArgument | 图片超过 1 MB，或不是 JPEG / PNG / WebP |
+| `AVATAR_INVALID` | `ErrInvalidArgument` | InvalidArgument | 图片超过上限（默认 1 MB），或不是 JPEG / PNG / WebP |
 | `INVALID_ARGUMENT` | `ErrInvalidArgument` | InvalidArgument | 性别不在取值范围内 |
 | `APP_DISABLED` | `ErrForbidden` | PermissionDenied | 调用方应用已停用 |
 | `ACCOUNT_FROZEN` | `ErrForbidden` | PermissionDenied | `RequestDeletion`：账号已被冻结，不能注销 |
@@ -117,7 +117,35 @@ mux.Handle("PUT /api/me/avatar", auth.Middleware(http.HandlerFunc(func(w http.Re
 3. **下载**：客户端以哈希为文件名缓存到本地，离线可用。
 4. **上传**：客户端先把图片压到业务规定的规格再上传；业务服务端校验登录态和图片大小，通过后调 `Users().UpdateAvatar`。
 
-防止用户刷上传接口是业务方入口的事，fp 不对更新头像限流。
+防止用户刷上传接口是业务方入口的事，fp 不对 SDK 更新头像限流。终端用户直接调账号接口的，见下一小节。
+
+### 账号接口的头像直传
+
+走 fp 账号接口（`/api/account`）的客户端不经业务方：fp 签一张带大小上限的表单，客户端直传 OSS 的正式位置 `avatar/<21 位随机>.<ext>`，OSS 回调 fp 登记。都要带 `X-Account-Api: 2`，开了验签的应用还要 `X-Sign`。
+
+| 接口 | 请求 | 响应 |
+|---|---|---|
+| `POST /api/account/avatar/sign` | `{"size":字节数,"type":"image/jpeg"}`，类型只认 `image/jpeg` / `image/png` / `image/webp` | `{"id","url","fields","max_bytes","expires_at"}`，登录态轮换时多一个顶层 `token` |
+| `POST /api/account/avatar/callback` | OSS 调用，不要登录态 | `{"ok":true,"result":{"avatar":"<新头像完整地址>"}}` 或 `{"ok":false,"code","msg"}` |
+| `PUT /api/account/avatar` | 图片字节；空体 = 清除 | 老客户端上传、所有客户端清除头像；上限同上 |
+
+1. 客户端按 `max_bytes` 自检，再对 `url` 发 `multipart/form-data`：`fields` 逐项原样带上，`file` 放最后。票据 15 分钟有效，`expires_at` 是毫秒。
+2. 只有 OSS 回 200 且是 `{"ok":true,…}` 才算成功，随后重新取 `/me`。`{"ok":false,…}` 显示 `msg`；其余（超限 400 `EntityTooLarge`、回调失败 203 `CallbackFailed`、409 等）按设计文档「上传结果与提示文案」提示，重试从申请票据开始。
+3. 回调里 fp 核对：桶、key 与登记一致，大小在 1..上限，`imageInfo.format` 是 jpg / jpeg / png / webp；都过就登记为头像（Content-Type 取实际格式，`avatar_hash` 是随机 32 位十六进制，老客户端的 `/avatar/{hash}` 照常 302 到新地址），旧头像照常待删。同一 id 再回调返回同一结果。fp 不下载、不读文件头，超限由 OSS 按 policy 拒。
+
+| 码 | 状态码 | 何时 |
+|---|---|---|
+| `avatar_too_large` | 413（回调里 200） | 超过上限，msg 形如「最大上传图片 1M」 |
+| `avatar_invalid` | 400（回调里 200） | 类型不是 JPEG / PNG / WebP，或空文件 |
+| `bad_request` | 400（回调里 200） | 申请参数不对；回调的桶、key 与登记不符（msg「上传失败，请重试」） |
+| `rate_limited` | 429 | 超过「限频规则」的 `avatar_upload.user`（默认 1 小时 30 次、1 天 100 次） |
+| `unavailable` | 503 | 没配对象存储，或暂时故障 |
+
+回调里验签不过回 403、登记不存在回 404、故障或 4 秒内没处理完回 503，OSS 会把它们报成回调失败（203）。验签只说明是某个阿里云用户的 OSS 发的，所以还要上面那些核对。
+
+票据登记在 `avatar_upload` 表（`pending` / `done` / `rejected`）。回调失败时文件已在正式位置、登记停在 `pending`，目前只记录、不自动删：要清理时找 `status = 'pending' AND expires_at < now() - interval '5 minutes'` 的行删对应 `object_key`。
+
+排查：日志按票据 `id` 搜，依次有「头像上传申请」（申请大小、类型、上限、key、回调地址）、「头像回调验签通过 / 失败」（公钥地址、回调里的桶、对象、大小、宽高、格式）、「头像回调与登记不符」（原因）或「直传头像已登记」。签名、policy、表单不进日志。
 
 ## 5. 注册来源
 

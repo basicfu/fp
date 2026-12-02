@@ -223,7 +223,7 @@ func TestLegacyProfileAvatarShapes(t *testing.T) {
 	if hash == "" {
 		t.Fatalf("avatar_hash 为空: %v", m)
 	}
-	wantErr(t, e.doBytes(t, "PUT", "/avatar", bytes.Repeat([]byte{1}, 256<<10+1), L, withToken(tok)), 413, "avatar_too_large", "头像图片不能超过 256 KB")
+	wantErr(t, e.doBytes(t, "PUT", "/avatar", bytes.Repeat([]byte{1}, 1<<20+1), L, withToken(tok)), 413, "avatar_too_large", "最大上传图片 1M")
 
 	// 老客户端按 hash 取头像:302 到对象存储上的新地址,不要登录。
 	w := e.do(t, "GET", "/avatar/"+hash, "", L, noDevice())

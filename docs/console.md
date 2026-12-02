@@ -243,6 +243,23 @@ export FP_IM_FPSDK_SECRET=<这里>
 
 升级说明：库里 `application.account` 的旧键（`enabled`、`login_types`、`editable_fields`、`device_header`、`wechat_return_url`）读取时忽略，下次在控制台保存时自然消失；`device_binding`、`events` 照旧生效。没有迁移。
 
+### 头像上限（系统配置 `account_api.avatar_max_mb`）
+
+```yaml
+account_api:
+  avatar_max_mb: 1   # 整数 MB，1..10，默认 1；改完重启生效
+```
+
+账号接口的直传（`/avatar/sign`）、老接口 `PUT /avatar`、gRPC `UpdateAvatar` 共用这一个上限。写得不合法（不是整数、超出 1..10）按默认值处理并打一条 Error，不影响启动。SDK 在本地仍按 1 MB（`fpsdk.AvatarMaxBytes`）拦，调大只对账号接口有意义；三方头像抓取固定 1 MB。
+
+### 头像直传要配的 OSS 项
+
+- `oss.endpoint` 可以填内网地址（`-internal`），给客户端的表单自动换成公网地址。
+- RAM 用户要对 `avatar/*` 有 Put 权限（老接口 `PUT /avatar` 与清理任务另外要 Delete）；回调不需要额外权限。
+- 有网页端用这组接口时，桶要配 CORS：网页来源、方法 POST；不配也能传，但网页读不到回调结果。
+- 网关要把 `POST /api/account/avatar/callback` 原样转给 fp（路径、查询串、请求体都参与验签），不要加登录校验。
+- 回调失败留下的对象不会自动删，见[用户文档](user.md)「账号接口的头像直传」。
+
 ## 用户头像与迁移 00018
 
 迁移 `00018_user_avatar.sql` 给 `app_user` 加 `avatar_hash` 列、给 `user_extra` 加 `is_registration` 列（外加「一个用户至多一个注册来源」的部分唯一索引）、新建 `user_avatar` 表。fp 启动时自动执行，全部是加法，不需要改配置。

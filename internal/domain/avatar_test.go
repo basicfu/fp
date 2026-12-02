@@ -45,7 +45,7 @@ func TestCheckAvatar(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got, err := domain.CheckAvatar(c.image)
+			got, err := domain.CheckAvatar(c.image, domain.AvatarMaxBytes)
 			if c.want == "" {
 				var de *domain.Error
 				if !errors.As(err, &de) || de.Code != domain.CodeAvatarInvalid {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/basicfu/fp/internal/accountapi/captcha"
 	"github.com/basicfu/fp/internal/domain"
+	"github.com/basicfu/fp/internal/objstore"
 	"github.com/basicfu/fp/internal/service"
 )
 
@@ -39,6 +40,10 @@ type Deps struct {
 	Check   LoginChecker
 	Captcha Captcha
 	Redis   *redis.Client
+	// Avatars 为空时头像直传(/avatar/sign、/avatar/callback)回不可用。
+	Avatars *service.AvatarUploads
+	// CallbackVerifier 校验 OSS 上传回调的签名;为空用默认的。
+	CallbackVerifier *objstore.CallbackVerifier
 	// TrustedProxies 里来的请求才认 X-Forwarded-For(取最后一跳);非空时别处来的请求一律 404(防绕过网关伪造 Host)。
 	// 空表示一律用直连地址、不拦来源。
 	TrustedProxies []netip.Prefix
@@ -50,6 +55,8 @@ type handler struct {
 	d       Deps
 	clock   func() time.Time
 	tickets phoneTickets
+
+	verifier *objstore.CallbackVerifier
 }
 
 // APIHeader 是新客户端调新接口时带的头(值为 APIVersion)。老客户端调的路径大多与新接口重名,
@@ -72,7 +79,10 @@ func split(cur, legacy http.HandlerFunc) http.HandlerFunc {
 // NewRouter 返回挂在 /api/account 下的处理器(调用方 Mount,路径里不含前缀)。
 // 新接口与老路径别名共用一棵路由,见 legacy.go。
 func NewRouter(d Deps) http.Handler {
-	h := &handler{d: d, clock: d.Now, tickets: redisTickets{c: d.Redis}}
+	h := &handler{d: d, clock: d.Now, tickets: redisTickets{c: d.Redis}, verifier: d.CallbackVerifier}
+	if h.verifier == nil {
+		h.verifier = objstore.NewCallbackVerifier(nil)
+	}
 	r := chi.NewRouter()
 	r.Use(h.withTrustedPeer, h.withClientIP, h.withApp)
 	r.NotFound(func(w http.ResponseWriter, _ *http.Request) { h.writeErr(w, "not_found", "接口不存在") })
@@ -90,6 +100,8 @@ func NewRouter(d Deps) http.Handler {
 	r.Get("/me", split(h.handleMe, h.legacyMe))
 	r.Put("/profile", split(h.handleProfile, h.legacyProfile))
 	r.Put("/avatar", split(h.handleAvatar, h.legacyAvatar))
+	r.Post("/avatar/sign", h.handleAvatarSign)
+	r.Post("/avatar/callback", h.handleAvatarCallback)
 	r.Post("/password", split(h.handlePassword, h.legacyPassword))
 	r.Post("/identity/bind", h.handleIdentityBind)
 	r.Post("/identity/unbind", h.handleIdentityUnbind)

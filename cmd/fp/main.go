@@ -157,7 +157,8 @@ func run() error {
 	configPub := store.NewConfigPublisher(rdb)
 
 	objects := openObjectStore(cfg.OSS)
-	userSvc := service.NewUserService(pool, service.WithObjectStore(objects))
+	userSvc := service.NewUserService(pool, service.WithObjectStore(objects),
+		service.WithAvatarMaxBytes(cfg.AccountAPI.AvatarMaxMB.Bytes()))
 	if objects != nil {
 		go service.NewObjectGC(pool, objects).Run(ctx, objectGCInterval)
 	}
@@ -278,6 +279,7 @@ func run() error {
 		Sessions: sessionSvc, Guard: service.NewDeviceGuard(store.NewNonceStore(rdb)),
 		Check:   service.NewLoginCheck(loginCheckRelay, service.LoginCheckOptions{}),
 		Captcha: captchaSvc, Redis: rdb, TrustedProxies: cfg.AccountAPI.Proxies(),
+		Avatars: service.NewAvatarUploads(userSvc, limits),
 	})
 
 	httpSrv := &http.Server{

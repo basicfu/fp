@@ -103,7 +103,7 @@ func (f *AvatarFetcher) Fetch(ctx context.Context, rawURL string) ([]byte, error
 	if err != nil {
 		return nil, err
 	}
-	if _, err := domain.CheckAvatar(img); err != nil {
+	if _, err := domain.CheckAvatar(img, domain.AvatarMaxBytes); err != nil {
 		return nil, err
 	}
 	return img, nil

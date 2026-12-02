@@ -22,7 +22,7 @@ func TestFillEmptyAvatarStoresWhenEmpty(t *testing.T) {
 	if !avatarKeyRe.MatchString(key) {
 		t.Fatalf("key = %q", key)
 	}
-	if obj, ok := e.store.Get(key); !ok || obj.CacheControl == "" {
+	if obj, ok := e.store.Peek(key); !ok || obj.CacheControl == "" {
 		t.Fatalf("对象 = %+v, %v", obj, ok)
 	}
 	if hash, _, _, _, _ := e.storedAvatar(t, u.ID); hash != domain.AvatarHash(testPNG) {
@@ -54,16 +54,16 @@ func TestFillEmptyAvatarLosesToExistingAvatarAndDiscardsObject(t *testing.T) {
 	if err := e.pool.QueryRow(ctx, `SELECT key FROM object_gc WHERE due_at <= now()`).Scan(&discarded); err != nil {
 		t.Fatalf("丢弃的对象应立即到期待删：%v（object_gc=%v）", err, e.gcKeys(t))
 	}
-	if _, ok := e.store.Get(discarded); !ok || discarded == ownKey {
+	if _, ok := e.store.Peek(discarded); !ok || discarded == ownKey {
 		t.Fatalf("丢弃的 key = %q", discarded)
 	}
 	if n, err := e.gc.RunOnce(ctx); err != nil || n != 1 {
 		t.Fatalf("RunOnce = %d, %v", n, err)
 	}
-	if _, ok := e.store.Get(discarded); ok {
+	if _, ok := e.store.Peek(discarded); ok {
 		t.Fatal("丢弃的对象应被后台删掉")
 	}
-	if _, ok := e.store.Get(ownKey); !ok {
+	if _, ok := e.store.Peek(ownKey); !ok {
 		t.Fatal("用户自己的头像不该被删")
 	}
 }

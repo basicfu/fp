@@ -44,7 +44,7 @@ func TestMemoryPutDelete(t *testing.T) {
 	if err := m.Put(ctx, "a/1.png", "image/png", []byte("x"), "public"); err != nil {
 		t.Fatal(err)
 	}
-	o, ok := m.Get("a/1.png")
+	o, ok := m.Peek("a/1.png")
 	if !ok || string(o.Body) != "x" || o.ContentType != "image/png" || o.CacheControl != "public" {
 		t.Fatalf("Get = %+v, %v", o, ok)
 	}
@@ -54,7 +54,7 @@ func TestMemoryPutDelete(t *testing.T) {
 	if err := m.Delete(ctx, "a/1.png"); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := m.Get("a/1.png"); ok {
+	if _, ok := m.Peek("a/1.png"); ok {
 		t.Fatal("Delete 后不应还在")
 	}
 	// 删不存在的 key 不是错误：GC 重试时同一个 key 可能已经删过。

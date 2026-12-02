@@ -1,4 +1,4 @@
-// Package objstore 是对象存储的最小抽象：头像等用户上传的文件只需要上传、删除、拼公开地址。
+// Package objstore 是对象存储的最小抽象：头像等用户上传的文件的上传、删除、公开地址，以及签客户端直传表单。
 package objstore
 
 import (
@@ -15,6 +15,10 @@ type Store interface {
 	Put(ctx context.Context, key, contentType string, body []byte, cacheControl string) error
 	// Delete 对不存在的 key 不报错：删除会被重试，同一个 key 可能已经删过。
 	Delete(ctx context.Context, key string) error
+	// Bucket 是桶名，核对上传回调用。
+	Bucket() string
+	// SignPost 签一张客户端直传表单（不访问网络）。
+	SignPost(req PostRequest) PostForm
 	// URL 返回 key 的公开访问地址（不访问网络）。
 	URL(key string) string
 }

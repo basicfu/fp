@@ -50,6 +50,8 @@ type UserService struct {
 	pool *pgxpool.Pool
 	// objects 为 nil 表示没配对象存储：头像上传返回 OBJECT_STORE_UNAVAILABLE。
 	objects objstore.Store
+	// avatarMax 是头像上限（字节）。
+	avatarMax int64
 	// events 为 nil 时资料变更不发 profile_changed（测试、子命令）。
 	events *AppEvents
 }
@@ -79,9 +81,17 @@ func WithObjectStore(st objstore.Store) UserOption {
 	return func(s *UserService) { s.objects = st }
 }
 
+// WithAvatarMaxBytes 换掉默认的头像上限（domain.AvatarMaxBytes）。
+func WithAvatarMaxBytes(n int64) UserOption {
+	return func(s *UserService) { s.avatarMax = n }
+}
+
+// AvatarMaxBytes 是头像上限（字节），HTTP 与 gRPC 入口共用。
+func (s *UserService) AvatarMaxBytes() int64 { return s.avatarMax }
+
 // NewUserService 构造 UserService。
 func NewUserService(pool *pgxpool.Pool, opts ...UserOption) *UserService {
-	s := &UserService{pool: pool}
+	s := &UserService{pool: pool, avatarMax: domain.AvatarMaxBytes}
 	for _, o := range opts {
 		o(s)
 	}

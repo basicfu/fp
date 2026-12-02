@@ -3,6 +3,8 @@ package objstore
 import (
 	"context"
 	"sync"
+
+	"github.com/basicfu/fp/internal/config"
 )
 
 // MemoryObject 是 Memory 里存的一个对象。
@@ -44,8 +46,15 @@ func (m *Memory) Delete(_ context.Context, key string) error {
 
 func (m *Memory) URL(key string) string { return "https://memory.test/" + key }
 
-// Get 取一个对象，供测试断言。
-func (m *Memory) Get(key string) (MemoryObject, bool) {
+func (m *Memory) Bucket() string { return "memory" }
+
+func (m *Memory) SignPost(req PostRequest) PostForm {
+	return signPost(config.OSS{AccessKeyID: "ak", AccessKeySecret: "sk", Bucket: "memory",
+		Endpoint: "oss-cn-hangzhou.aliyuncs.com"}, "cn-hangzhou", req)
+}
+
+// Peek 取一个对象，供测试断言。
+func (m *Memory) Peek(key string) (MemoryObject, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	o, ok := m.objs[key]

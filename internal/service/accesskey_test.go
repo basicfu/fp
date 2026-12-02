@@ -197,7 +197,10 @@ func TestAccessKeyWritesPublishChanged(t *testing.T) {
 		name string
 		run  func() error
 	}{
-		{"改备注", func() error { _, err := e.svc.Update(ctx, k.ID, service.UpdateAccessKeyInput{Remark: &remark}); return err }},
+		{"改备注", func() error {
+			_, err := e.svc.Update(ctx, k.ID, service.UpdateAccessKeyInput{Remark: &remark})
+			return err
+		}},
 		{"停用", func() error { _, err := e.svc.SetStatus(ctx, k.ID, domain.AccessKeyStatusDisabled); return err }},
 		{"删除", func() error { return e.svc.Delete(ctx, k.ID) }},
 	}

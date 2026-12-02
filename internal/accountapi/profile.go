@@ -2,16 +2,11 @@ package accountapi
 
 import (
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 
 	"github.com/basicfu/fp/internal/service"
 )
-
-// maxAvatarBytes 是头像规格上限。服务层的 1 MB 只是兜底: 侧栏头像只有几十像素,
-// 客户端上传前会压缩, 放这么大进来只会让每台设备多下一份没用的数据。
-const maxAvatarBytes = 256 << 10
 
 const fieldNickname = "nickname"
 
@@ -65,11 +60,10 @@ func (h *handler) handleAvatar(w http.ResponseWriter, r *http.Request) {
 
 // updateAvatar 的请求体是图片原始字节, 空体 = 清除头像。
 func (h *handler) updateAvatar(w http.ResponseWriter, r *http.Request, c *caller) (*service.UserProfile, bool) {
-	image, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxAvatarBytes))
+	image, err := io.ReadAll(http.MaxBytesReader(w, r.Body, h.d.Users.AvatarMaxBytes()))
 	if err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			h.writeErr(w, "avatar_too_large", "")
+		if isTooLarge(err) {
+			h.avatarTooLarge(w)
 		} else {
 			h.writeErr(w, "bad_request", "")
 		}

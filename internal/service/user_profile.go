@@ -128,7 +128,7 @@ func (s *UserService) UpdateAvatar(ctx context.Context, id uuid.UUID, image []by
 	var hash, contentType, newKey string
 	if len(image) > 0 {
 		var err error
-		if contentType, err = domain.CheckAvatar(image); err != nil {
+		if contentType, err = domain.CheckAvatar(image, s.avatarMax); err != nil {
 			return nil, err
 		}
 		hash = domain.AvatarHash(image)
@@ -169,7 +169,22 @@ func (s *UserService) storeAvatar(ctx context.Context, id uuid.UUID, hash, conte
 		return fmt.Errorf("service: 开启事务: %w", err)
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
+	if err := storeAvatarTx(ctx, tx, id, hash, contentType, newKey, onlyIfEmpty); err != nil {
+		return err
+	}
+	if newKey != "" {
+		if err := releaseObjectKey(ctx, tx, newKey); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("service: 提交事务: %w", err)
+	}
+	return nil
+}
 
+// storeAvatarTx 是 storeAvatar 在调用方事务里的部分：换下来的旧对象登记进 object_gc。
+func storeAvatarTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, hash, contentType, newKey string, onlyIfEmpty bool) error {
 	// 先改 app_user：这一行的行锁让同一用户的并发换头像排队，两张表不会各留一方的结果。
 	// 只补空的条件也放这条 UPDATE 里：等到行锁后 PG 会按提交后的新值重判 WHERE，
 	// 和用户同时手动上传时，先提交的手动头像不会被补空覆盖。
@@ -204,14 +219,6 @@ func (s *UserService) storeAvatar(ctx context.Context, id uuid.UUID, hash, conte
 	if err != nil {
 		return fmt.Errorf("service: 写入头像: %w", err)
 	}
-	if newKey != "" {
-		if err := releaseObjectKey(ctx, tx, newKey); err != nil {
-			return err
-		}
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("service: 提交事务: %w", err)
-	}
 	return nil
 }
 
@@ -226,7 +233,7 @@ func (s *UserService) FillEmptyAvatar(ctx context.Context, id uuid.UUID, image [
 	if s.objects == nil {
 		return false, nil
 	}
-	contentType, err := domain.CheckAvatar(image)
+	contentType, err := domain.CheckAvatar(image, domain.AvatarMaxBytes)
 	if err != nil {
 		return false, err
 	}

@@ -19,6 +19,8 @@ const PLACEHOLDER = [
   'bootstrap_admin:',
   '  user: admin',
   '  password: admin',
+  'account_api:',
+  '  avatar_max_mb: 1',
 ].join('\n')
 
 export default function SystemConfig() {

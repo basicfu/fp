@@ -68,7 +68,7 @@ func TestAvatar(t *testing.T) {
 	if !strings.Contains(url, "/avatar/") || !strings.HasSuffix(url, ".png") {
 		t.Fatalf("头像地址: %v", m)
 	}
-	wantErr(t, e.doBytes(t, "PUT", "/avatar", bytes.Repeat([]byte{1}, 256<<10+1), withToken(tok)), 413, "avatar_too_large", "")
+	wantErr(t, e.doBytes(t, "PUT", "/avatar", bytes.Repeat([]byte{1}, 1<<20+1), withToken(tok)), 413, "avatar_too_large", "最大上传图片 1M")
 	wantErr(t, e.doBytes(t, "PUT", "/avatar", []byte("not an image"), withToken(tok)), 400, "avatar_invalid", "")
 	// 空体 = 清除。
 	if u := userOf(t, wantOK(t, e.doBytes(t, "PUT", "/avatar", nil, withToken(tok)))); u["avatar"] != "" {

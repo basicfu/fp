@@ -299,7 +299,7 @@ func TestSweepPurgesDueDeletionAndArchives(t *testing.T) {
 	if n, err := service.NewObjectGC(e.pool, e.objects).RunOnce(ctx); err != nil || n != 1 {
 		t.Errorf("GC = %d, %v", n, err)
 	}
-	if _, ok := e.objects.Get(avatarKey); ok {
+	if _, ok := e.objects.Peek(avatarKey); ok {
 		t.Error("注销后头像对象还在对象存储里")
 	}
 	for table, sql := range map[string]string{

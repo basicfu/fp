@@ -55,6 +55,7 @@ const (
 	WechatBindUser    = "wechat_bind.user"
 	NotifyQRUser      = "notify_qr.user"
 	AccountDeleteUser = "account_delete.user"
+	AvatarUploadUser  = "avatar_upload.user"
 	IMConnectIP       = "im_connect.ip"
 )
 
@@ -100,6 +101,7 @@ func Registry() []Rule {
 		fp(EmailRebindUser, "账号管理", "邮箱换绑", DimUser, KindRequest, msgApply, Tier{"1h", 5}, Tier{"1d", 10}),
 		fp(WechatBindUser, "账号管理", "微信绑定", DimUser, KindRequest, msgBusy, Tier{"1h", 20}),
 		fp(NotifyQRUser, "账号管理", "订阅公众号", DimUser, KindRequest, msgBusy, Tier{"1h", 10}),
+		fp(AvatarUploadUser, "账号管理", "上传头像", DimUser, KindRequest, msgBusy, Tier{"1h", 30}, Tier{"1d", 100}),
 		fp(AccountDeleteUser, "账号管理", "注销申请", DimUser, KindRequest, msgApply, Tier{"1d", 2}),
 		fp(IMConnectIP, "IM", "IM 连接", DimIP, KindRequest, "连接过于频繁，请稍后再试", Tier{"1m", 60}, Tier{"1h", 600}),
 	}

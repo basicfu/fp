@@ -93,7 +93,7 @@ const (
 	CodeConfigVersionConflict      = "CONFIG_VERSION_CONFLICT"
 	// CodeNicknameInvalid：昵称去首尾空白后不是 1–32 个字符，或含控制字符、换行。
 	CodeNicknameInvalid = "NICKNAME_INVALID"
-	// CodeAvatarInvalid：头像超过 1 MB，或按文件头识别不是 JPEG / PNG / WebP。
+	// CodeAvatarInvalid：头像超过上限（默认 1 MB），或按文件头识别不是 JPEG / PNG / WebP。
 	CodeAvatarInvalid = "AVATAR_INVALID"
 	// CodeIdentityTaken：要绑定的手机号、邮箱或微信已属于别的用户。
 	CodeIdentityTaken = "IDENTITY_TAKEN"
@@ -135,6 +135,8 @@ const (
 	CodeConnectorNotConfigured = "CONNECTOR_NOT_CONFIGURED"
 	CodeNotifyProviderMissing  = "NOTIFY_PROVIDER_MISSING"
 	CodeConfigVersionNotFound  = "CONFIG_VERSION_NOT_FOUND"
+	// CodeAvatarTooLarge：直传的头像超过上限。
+	CodeAvatarTooLarge = "AVATAR_TOO_LARGE"
 	// CodeAvatarNotFound：没有这个哈希的头像——哈希即版本，头像被替换或清除后旧哈希就取不到了。
 	CodeAvatarNotFound = "AVATAR_NOT_FOUND"
 
@@ -241,6 +243,7 @@ var codeSentinels = map[string]error{
 	CodeConfigVersionConflict:      ErrConflict,
 	CodeNicknameInvalid:            ErrInvalidArgument,
 	CodeAvatarInvalid:              ErrInvalidArgument,
+	CodeAvatarTooLarge:             ErrInvalidArgument,
 	CodeIdentityTaken:              ErrConflict,
 	CodeIdentityUnchanged:          ErrInvalidArgument,
 	CodeLastIdentity:               ErrConflict,

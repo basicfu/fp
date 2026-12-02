@@ -54,8 +54,14 @@ func TestProfileChangesAppendProfileChanged(t *testing.T) {
 	}{
 		{"补昵称", true, func() error { _, err := users.FillEmptyNickname(ctx, u.ID, "微信名"); return err }},
 		{"已有昵称不补", false, func() error { _, err := users.FillEmptyNickname(ctx, u.ID, "又一个"); return err }},
-		{"改昵称", true, func() error { _, err := users.UpdateProfile(ctx, u.ID, service.UserProfileUpdate{Nickname: &nick}); return err }},
-		{"昵称不合法", false, func() error { _, _ = users.UpdateProfile(ctx, u.ID, service.UserProfileUpdate{Nickname: &bad}); return nil }},
+		{"改昵称", true, func() error {
+			_, err := users.UpdateProfile(ctx, u.ID, service.UserProfileUpdate{Nickname: &nick})
+			return err
+		}},
+		{"昵称不合法", false, func() error {
+			_, _ = users.UpdateProfile(ctx, u.ID, service.UserProfileUpdate{Nickname: &bad})
+			return nil
+		}},
 		{"换头像", true, func() error { _, err := users.UpdateAvatar(ctx, u.ID, testPNG); return err }},
 		{"设密码", true, func() error { return users.SetPassword(ctx, u.ID, "abc12345") }},
 		{"绑邮箱", true, func() error { _, err := users.ReplaceIdentity(ctx, u.ID, domain.IdentityTypeEmail, email); return err }},

@@ -1,10 +1,13 @@
 package config
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/basicfu/fp/internal/domain"
 )
 
 // TestParseReadsEveryField 逐字段断言，是 yaml tag 的护栏：漏写 tag 的
@@ -308,6 +311,35 @@ func TestParseAccountAPITrustedProxies(t *testing.T) {
 	}
 	if cfg, err := Parse("", "dev"); err != nil || len(cfg.AccountAPI.Proxies()) != 0 {
 		t.Fatalf("没配时应为空: %v %v", cfg, err)
+	}
+}
+
+func TestParseAvatarMaxMB(t *testing.T) {
+	if int64(DefaultAvatarMaxMB)<<20 != domain.AvatarMaxBytes {
+		t.Fatal("默认值应与 domain.AvatarMaxBytes 一致")
+	}
+	for yml, want := range map[string]AvatarMaxMB{
+		"": 1, "account_api:\n  trusted_proxies: []\n": 1, "account_api:\n  avatar_max_mb:\n": 1,
+		"account_api:\n  avatar_max_mb: 1\n": 1, "account_api:\n  avatar_max_mb: 10\n": 10, "account_api:\n  avatar_max_mb: 3\n": 3,
+		// 写错的退回默认，不拦启动。
+		"account_api:\n  avatar_max_mb: 0\n": 1, "account_api:\n  avatar_max_mb: -2\n": 1, "account_api:\n  avatar_max_mb: 11\n": 1,
+		"account_api:\n  avatar_max_mb: 1.5\n": 1, "account_api:\n  avatar_max_mb: 2M\n": 1, "account_api:\n  avatar_max_mb: [3]\n": 1,
+	} {
+		cfg, err := Parse(yml, "dev")
+		if err != nil || cfg.AccountAPI.AvatarMaxMB != want {
+			t.Errorf("%q: %v %v, want %d", yml, cfg, err, want)
+			continue
+		}
+		text, err := ToYAML(cfg)
+		if err != nil || !strings.Contains(text, fmt.Sprintf("avatar_max_mb: %d\n", want)) {
+			t.Errorf("ToYAML: %v\n%s", err, text)
+		}
+		if again, err := Parse(text, "dev"); err != nil || again.AccountAPI.AvatarMaxMB != want {
+			t.Errorf("往返 %q: %v", yml, err)
+		}
+	}
+	if b := AvatarMaxMB(3).Bytes(); b != 3<<20 {
+		t.Errorf("Bytes = %d", b)
 	}
 }
 

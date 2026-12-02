@@ -36,7 +36,7 @@ func (e *oauthEnv) wantWechatAvatar(t *testing.T, id uuid.UUID) {
 	if hash != wechatAvatarHash || !ok || !strings.HasPrefix(key, "avatar/") {
 		t.Fatalf("avatarHash=%q url=%q，应补上微信头像", hash, url)
 	}
-	obj, ok := e.objects.Get(key)
+	obj, ok := e.objects.Peek(key)
 	if !ok || obj.ContentType != "image/png" || !bytes.Equal(obj.Body, testsupport.FakeWechatAvatar) {
 		t.Fatalf("对象存储里的头像 = %+v, %v", obj, ok)
 	}

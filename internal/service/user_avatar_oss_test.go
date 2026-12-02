@@ -78,7 +78,7 @@ func TestUpdateAvatarUploadsToObjectStore(t *testing.T) {
 	if want := "https://memory.test/" + key; p.AvatarURL != want {
 		t.Fatalf("AvatarURL = %q, want %q", p.AvatarURL, want)
 	}
-	obj, ok := e.store.Get(key)
+	obj, ok := e.store.Peek(key)
 	if !ok || string(obj.Body) != string(testPNG) || obj.ContentType != "image/png" ||
 		obj.CacheControl != "public, max-age=31536000, immutable" {
 		t.Fatalf("对象 = %+v, %v", obj, ok)
@@ -128,17 +128,17 @@ func TestUpdateAvatarReplaceQueuesOldKeyForGC(t *testing.T) {
 		t.Fatalf("object_gc = %v, want [%s]", got, oldKey)
 	}
 	// 事务提交后旧对象还在，直到 GC 跑过：先登记后删，崩溃也不漏。
-	if _, ok := e.store.Get(oldKey); !ok {
+	if _, ok := e.store.Peek(oldKey); !ok {
 		t.Fatal("GC 之前旧对象不该被删")
 	}
 	n, err := e.gc.RunOnce(ctx)
 	if err != nil || n != 1 {
 		t.Fatalf("RunOnce = %d, %v", n, err)
 	}
-	if _, ok := e.store.Get(oldKey); ok {
+	if _, ok := e.store.Peek(oldKey); ok {
 		t.Fatal("GC 后旧对象应已删除")
 	}
-	if _, ok := e.store.Get(newKey); !ok {
+	if _, ok := e.store.Peek(newKey); !ok {
 		t.Fatal("新对象不能被误删")
 	}
 	if got := e.gcKeys(t); len(got) != 0 {
@@ -283,7 +283,7 @@ func TestAvatarURLByHash(t *testing.T) {
 
 func seedLegacyAvatar(t *testing.T, pool *pgxpool.Pool, id uuid.UUID, image []byte) {
 	t.Helper()
-	ct, err := domain.CheckAvatar(image)
+	ct, err := domain.CheckAvatar(image, domain.AvatarMaxBytes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -314,7 +314,7 @@ func TestMigrateAvatarsIsRepeatable(t *testing.T) {
 	if !avatarKeyRe.MatchString(ka) || !avatarKeyRe.MatchString(kb) || ka == kb {
 		t.Fatalf("keys = %q, %q", ka, kb)
 	}
-	if obj, ok := e.store.Get(ka); !ok || string(obj.Body) != string(testPNG) {
+	if obj, ok := e.store.Peek(ka); !ok || string(obj.Body) != string(testPNG) {
 		t.Fatal("对象内容不对")
 	}
 	// data 保留：老路径与回滚靠它，收尾另删。

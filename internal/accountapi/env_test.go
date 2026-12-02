@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/basicfu/fp/internal/accountapi"
 	"github.com/basicfu/fp/internal/accountapi/captcha"
@@ -128,6 +129,9 @@ type env struct {
 	clock    *fakeClock
 	objects  *objstore.Memory
 	rdbDel   func(key string) error
+	oss      *testsupport.OSSCallbackSigner
+	pool     *pgxpool.Pool
+	limits   *service.Limits
 	db       dbExec
 }
 
@@ -138,7 +142,7 @@ func newEnv(t *testing.T) *env { return newEnvWith(t, false) }
 // newLimitedEnv 接上真实的限频规则。
 func newLimitedEnv(t *testing.T) *env { return newEnvWith(t, true) }
 
-func newEnvWith(t *testing.T, limited bool) *env {
+func newEnvWith(t *testing.T, limited bool, userOpts ...service.UserOption) *env {
 	t.Helper()
 	ctx := context.Background()
 	pool := testsupport.NewTestDB(t)
@@ -147,7 +151,7 @@ func newEnvWith(t *testing.T, limited bool) *env {
 	mpSrv := newFakeMP(t)
 
 	objects := objstore.NewMemory()
-	users := service.NewUserService(pool, service.WithObjectStore(objects))
+	users := service.NewUserService(pool, append(userOpts, service.WithObjectStore(objects))...)
 	codes := service.NewLoginCodeService(rdb)
 	reg := connector.NewRegistry()
 	for _, c := range []connector.Connector{
@@ -199,7 +203,8 @@ func newEnvWith(t *testing.T, limited bool) *env {
 		t.Fatal(err)
 	}
 	e := &env{apps: apps, auth: auth, users: users, sessions: sessions, wechat: wechat, sms: sms,
-		check: &fakeCheck{ref: fakeClientRef}, captcha: &fakeCaptcha{}, dev: newDevice(t), clock: clk, objects: objects}
+		check: &fakeCheck{ref: fakeClientRef}, captcha: &fakeCaptcha{}, dev: newDevice(t), clock: clk, objects: objects,
+		pool: pool, oss: testsupport.NewOSSCallbackSigner(t), limits: limits}
 	e.db = func(ctx context.Context, sql string, args ...any) error {
 		_, err := pool.Exec(ctx, sql, args...)
 		return err
@@ -211,6 +216,7 @@ func newEnvWith(t *testing.T, limited bool) *env {
 		Apps: apps, Auth: auth, Users: users, Accounts: service.NewAccountService(users, sessions, epochs, logs, service.WithAccountLimits(limits)),
 		WechatMP: wechat, Sessions: sessions, Guard: service.NewDeviceGuard(store.NewNonceStore(rdb)),
 		Check: e.check, Captcha: e.captcha, Redis: rdb,
+		Avatars: service.NewAvatarUploads(users, limits), CallbackVerifier: objstore.NewCallbackVerifier(e.oss),
 	})
 	return e
 }

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/netip"
 	"net/url"
 	"strings"
@@ -66,9 +67,34 @@ type AccountAPI struct {
 	// 否则客户端自己写一个头就能冒充任意 IP。填了之后不是从这些地址来的账号接口请求一律 404，
 	// 免得绕过网关直连 fp、随意填 Host 冒充应用的域名。留空表示一律用直连地址、不拦来源——fp 在网关后面时要填。
 	TrustedProxies []string `yaml:"trusted_proxies"`
+	// AvatarMaxMB 是头像上传上限（整数 MB，1..10）。
+	AvatarMaxMB AvatarMaxMB `yaml:"avatar_max_mb"`
 
 	proxies []netip.Prefix
 }
+
+const (
+	// DefaultAvatarMaxMB 是 account_api.avatar_max_mb 的默认值。
+	DefaultAvatarMaxMB = 1
+	// 图片要整个读进内存，上限封死以防手滑。
+	avatarMaxMBLimit = 10
+)
+
+// AvatarMaxMB 单独成型是为了自己解析：写错这一项（不是整数、超出范围）只该退回默认值，不该让 fp 起不来。
+type AvatarMaxMB int
+
+func (m *AvatarMaxMB) UnmarshalYAML(n *yaml.Node) error {
+	var v int
+	if err := n.Decode(&v); err != nil || v < 1 || v > avatarMaxMBLimit {
+		slog.Error("config: account_api.avatar_max_mb 应为 1..10 的整数，按默认值处理", "value", n.Value, "default", DefaultAvatarMaxMB)
+		v = DefaultAvatarMaxMB
+	}
+	*m = AvatarMaxMB(v)
+	return nil
+}
+
+// Bytes 是换算成字节的上限。
+func (m AvatarMaxMB) Bytes() int64 { return int64(m) << 20 }
 
 // Proxies 返回解析好的 TrustedProxies（Parse 已校验过）。
 func (a AccountAPI) Proxies() []netip.Prefix { return a.proxies }
@@ -177,6 +203,7 @@ func Parse(yamlText string, env string) (*Config, error) {
 		HTTP: Listen{Addr: ":8080"},
 		GRPC: Listen{Addr: ":9090"},
 
+		AccountAPI:      AccountAPI{AvatarMaxMB: DefaultAvatarMaxMB},
 		AccountDeletion: AccountDeletion{CoolingOffDays: DefaultCoolingOffDays},
 		VerifyCode: VerifyCode{EmailTemplate: DefaultVerifyEmailTemplate,
 			RateLimit: VerifyRateLimit{SMS: DefaultVerifyRateRules(), Email: DefaultVerifyRateRules()}},
